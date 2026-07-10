@@ -330,7 +330,42 @@ Phase 1 记录 `body_sha256` 和 `asset_count`。`body_sha256` 用于证明 meta
 
 `config_hash` 是相同规范化规则下对 Marker conversion options 的 SHA-256，供人类诊断；最终增量判断使用覆盖全部字段的 `fingerprint_sha256`。`output_schema_version` 同时代表 canonical 输出目录规则，图片重命名或 asset 路径规则变化则提升 `asset_normalizer_version` 或 `output_schema_version`。
 
-Phase 1 明确采用“实际加载模型缓存目录的确定性内容指纹”作为 `model_revision`：对 Marker 本次实际加载的每个模型目录做 real-path containment 校验，按模型 ID、相对文件路径排序，对核心配置、tokenizer 和权重文件的内容 SHA-256 构造清单，再对稳定 JSON 清单计算总 SHA-256，写为 `cache-sha256:<digest>`。单个 CLI 进程只计算一次并缓存结果；不得使用目录 mtime、文件 mtime 或未排序目录遍历结果。无法确定 `model_id` 返回 `MODEL_IDENTITY_UNAVAILABLE`，无法完整计算缓存内容指纹返回 `CONVERTER_FINGERPRINT_INVALID`，均不得 skip 或提交新转换结果。
+Phase 1 明确采用“实际加载模型缓存目录的确定性内容指纹”作为 `model_revision`，但不得在每次 CLI 启动时重新读取并 SHA-256 全部模型权重。模型指纹由持久化缓存提供：首次发现模型、缓存缺失或显式要求全量校验时，对 Marker 实际加载的每个模型目录做 real-path containment 校验，按模型 ID、相对文件路径排序，对核心配置、tokenizer 和权重文件的内容 SHA-256 构造清单，再对稳定 JSON 清单计算总 SHA-256，写为 `cache-sha256:<digest>`。
+
+模型指纹缓存位于系统应用状态目录，不写入 Vault 或 manifest：
+
+```text
+<系统应用状态目录>/literature-pipeline/model-fingerprints/v1/<model-set-key>.json
+```
+
+`model-set-key` 是对 `{model_id, normalized_real_model_roots[]}` 稳定 JSON 序列化后的 SHA-256；模型根目录按规范化 real path 排序。因此模型 ID 或任一模型根路径变化会定位到不同缓存文件。绝对模型路径只存在于本机缓存键计算过程，不写入 manifest、frontmatter 或 Vault。
+
+缓存 schema v1：
+
+```json
+{
+  "schema_version": 1,
+  "model_id": "marker-model-name",
+  "model_set_key": "...",
+  "files": [
+    {
+      "relative_path": "model.safetensors",
+      "size": 123456789,
+      "mtime_ns": 1783700000000000000,
+      "file_identity": "platform-file-id-or-null",
+      "sha256": "..."
+    }
+  ],
+  "aggregate_sha256": "...",
+  "verified_at": "2026-07-10T11:00:00Z"
+}
+```
+
+每次 CLI 启动仍枚举实际需要的模型文件，但只读取路径和低成本文件元数据。文件集合以及每个文件的 `relative_path`、`size`、`mtime_ns` 和可用的 `file_identity` 均与缓存一致时，直接复用已缓存的单文件 hash 和 `aggregate_sha256`，不读取权重内容。新增、删除或元数据变化时，仅重新 SHA-256 新增或变化的文件，复用其余文件 hash，再重算聚合指纹。平台无法提供稳定文件身份时允许使用 `relative_path + size + mtime_ns`；个人单机 Phase 1 不防御能够同时篡改模型内容并伪造全部文件元数据的对手。
+
+缓存失效条件包括：schema 不兼容、JSON 或聚合内容损坏、模型 ID/模型根路径变化、文件集合变化、任一文件元数据变化，或用户显式运行 `doctor --full --rehash-models`。缓存损坏视为 cache miss 并尝试安全重建，不直接信任；重建失败才返回 `CONVERTER_FINGERPRINT_INVALID`。扫描每个需重新哈希的文件时执行“读取前 stat -> 内容 hash -> 读取后 stat”，两次元数据不一致则重试一次，仍变化时失败，防止把下载中或正在替换的模型写入缓存。
+
+缓存更新使用同目录 tmp、flush、文件 `fsync` 和 `os.replace()` 原子替换；并发读取者只能看到旧完整版本或新完整版本。多个进程并发计算允许产生相同的确定性结果，写入前必须再次验证模型文件元数据未变化。单个 CLI 进程在内存中复用已解析的缓存和最终指纹。不得仅使用目录 mtime、未排序目录遍历结果或未校验的缓存值。无法确定 `model_id` 返回 `MODEL_IDENTITY_UNAVAILABLE`，无法获得或安全重建内容指纹返回 `CONVERTER_FINGERPRINT_INVALID`，均不得 skip 或提交新转换结果。
 
 `converted_at` 只在真正运行 Marker 并成功提升输出时更新。`metadata_refreshed_at` 只在 metadata-only refresh 成功时更新。
 
@@ -613,7 +648,7 @@ literature-pipeline list-items
 
 literature-pipeline inspect-item --item-key <key>
 literature-pipeline doctor
-  --vault <path> [--full] [--allow-model-download] [--clear-stale-lock]
+  --vault <path> [--full] [--allow-model-download] [--rehash-models] [--clear-stale-lock]
 ```
 
 写入或长任务输出 JSON Lines：
@@ -650,7 +685,7 @@ literature-pipeline clean-temp --vault <path>
 
 Phase 1 不提供 group library、linked attachment、catalog、capabilities 或分布式锁参数。
 
-`--allow-model-download` 只有与 `--full` 同时使用才有效，否则返回 `INVALID_REQUEST`。
+`--allow-model-download` 和 `--rehash-models` 只有与 `--full` 同时使用才有效，否则返回 `INVALID_REQUEST`。
 
 `list-items` 使用 keyset pagination，固定排序为 `dateModified DESC, item_key ASC`。cursor 包含版本、最后一项的 `date_modified` 和 `item_key`，使用 URL-safe base64 编码：
 
@@ -770,6 +805,14 @@ literature-pipeline doctor --vault <path> --full
 ```
 
 完整模式先检查 Marker 模型是否已存在。模型存在时加载模型、检查完整性、设备和内存状态，并可转换内置小型 fixture PDF。模型不存在时不得下载、不得通过 stdin 交互等待，直接返回 `MARKER_MODEL_DOWNLOAD_REQUIRED`。
+
+默认 `doctor --full` 使用与转换命令相同的持久化模型指纹缓存规则，不强制读取全部权重。需要排查模型缓存或确认所有权重内容时，用户可显式运行：
+
+```text
+literature-pipeline doctor --vault <path> --full --rehash-models
+```
+
+`--rehash-models` 忽略已有指纹缓存，完整读取并 SHA-256 所有实际加载的模型文件，验证成功后原子更新缓存；它不下载模型。该参数没有 `--full` 时返回 `INVALID_REQUEST`。
 
 只有插件先向用户展示确认 UI，再重新调用以下命令时才允许下载：
 
@@ -959,6 +1002,12 @@ LOCK_ALREADY_MISSING
 - Markdown normalizer、asset normalizer、frontmatter schema 或 output schema 版本变化时重转。
 - converter 规范化对象使用稳定 JSON 序列化，相同输入始终产生相同 fingerprint，任一参与字段变化都触发完整重转。
 - 模型 identity 无法确定或模型缓存指纹无法完整计算时不得 skip 或提交新结果。
+- 首次使用或模型指纹缓存缺失时完整哈希模型文件并原子创建缓存。
+- 后续 CLI 启动在文件集合和元数据未变时复用缓存，不读取全部权重内容。
+- 单个模型文件变化时只重新哈希变化文件，并重算聚合指纹；新增或删除文件使缓存失效。
+- 缓存 JSON 损坏、schema 不兼容或聚合值不一致时不信任旧值，安全重建失败则阻止 skip 和转换提交。
+- 哈希期间文件元数据发生变化时重试后失败，不缓存下载中或替换中的模型。
+- `doctor --full --rehash-models` 忽略缓存执行全量内容校验，相同内容产生相同聚合指纹。
 - 只有元数据改变时执行 metadata-only refresh。
 
 ### 事务与恢复
@@ -1036,6 +1085,8 @@ LOCK_ALREADY_MISSING
 - 模型存在时 `doctor --full` 加载模型并可执行 fixture 转换。
 - 模型不存在时 `doctor --full` 返回 download required，不隐式下载或等待 stdin。
 - 只有 `--full --allow-model-download` 才下载；下载失败返回稳定错误。
+- 默认 `doctor --full` 允许复用有效的持久化模型指纹缓存；`--rehash-models` 强制完整读取所有模型文件并原子更新缓存。
+- `--rehash-models` 不隐式下载模型，未与 `--full` 同时使用时返回 `INVALID_REQUEST`。
 - doctor 能报告 transaction 残留并安全清除 stale lock。
 - `clean-temp` 删除安全的旧 staging/backup 和 Marker 临时目录。
 - 活动 journal、活动 PID、`rollback_failed` 和归属不明目录只报告不删除。
@@ -1117,7 +1168,9 @@ LOCK_ALREADY_MISSING
 - [x] `list-items` 使用稳定 keyset pagination 和版本化 cursor。
 - [x] Hash 不一致时不会通过改写 manifest 接受当前正文；可安全重转时完整重转，源 PDF 不可访问时只报告。
 - [x] converter fingerprint 覆盖 Marker package、模型 identity/缓存内容、conversion options 和全部规范化/output schema 版本。
+- [x] 模型内容指纹使用持久化原子缓存，常规 CLI 启动只校验文件集合与元数据，变化时增量重哈希，并提供显式全量校验入口。
 - [x] 正常锁释放验证 `run_id`、PID 和进程启动时间，非 owner 无法删除锁。
 - [x] `item_succeeded` 与 `item_skipped` 都包含 warnings，五类互斥 summary 计数语义明确。
 - [x] `completed` journal 对应 generated 无效时不清理 journal、manifest hash 或恢复证据。
 - [x] 第六轮最终补丁未引入群组库、portable identity、多设备锁、catalog、collection index、capability registry 或分布式事务；后续转入 Phase 1 代码实现，不再迭代总体架构。
+****
