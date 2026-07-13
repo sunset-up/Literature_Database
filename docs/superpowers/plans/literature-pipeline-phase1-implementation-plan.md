@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**状态：有条件批准；完成 Task 0 protocol v1 冻结与重新批准后进入 Phase 1 实现**
+**状态：protocol v1 已冻结；Phase 1 实现已批准，尚未开始**
 
-**批准条件：五审后的架构、接口和协议已合并至权威设计文档；protocol v1 尚须按 Task 0 先行冻结并重新批准。**
+**批准记录：2026-07-13，人工在协议规范、逐字段示例和质量复审后明确批准 protocol v1；Task 0 获准提交，Task 1 尚未开始。**
 
 **Goal:** 在个人单机环境中实现可由 Obsidian 桌面插件调用的 Zotero stored PDF -> Marker -> Markdown 流水线，并满足已批准设计中的事务、锁、增量转换、诊断和 JSON/JSONL 契约。
 
@@ -18,7 +18,7 @@
 
 本计划实现 [架构与协议规范](../specs/literature-pipeline-design.md) 的 Phase 1，不增加 Group Library、linked attachment、catalog、collection index、分布式锁、AI 摘要或知识图谱。
 
-本版已按第四轮评审完成定点修订；linked attachment 仅允许查询展示，仍不进入 Phase 1 转换范围。公开协议必须先执行 Task 0 冻结并重新批准，Task 1 之后不得在没有 migration 的情况下修改 protocol version 1。
+本版已按第四轮评审完成定点修订；linked attachment 仅允许查询展示，仍不进入 Phase 1 转换范围。公开协议已在 Task 0 冻结并于 2026-07-13 获人工明确批准；Task 1 尚未开始，开始后不得在没有 migration 的情况下不兼容地修改 protocol version 1。
 
 外部接口选择依据：
 
@@ -330,6 +330,7 @@ Marker/Zotero/文件系统 -> 不得反向依赖 CLI 或插件
 **规范依据：** `PROTO-1`–`PROTO-5`、`TEST-2`
 
 **Files:**
+- Modify: `docs/superpowers/plans/literature-pipeline-phase1-implementation-plan.md`
 - Modify: `docs/superpowers/specs/literature-pipeline-design.md`
 - Create: `docs/protocol-v1-examples/list-items-success.json`
 - Create: `docs/protocol-v1-examples/inspect-item-success.json`
@@ -340,7 +341,7 @@ Marker/Zotero/文件系统 -> 不得反向依赖 CLI 或插件
 - Create: `docs/protocol-v1-examples/clean-temp-task.jsonl`
 - Create: `docs/protocol-v1-examples/batch-request.json`
 
-- [ ] **Step 1: 固定查询、长任务和 batch request 的 v1 结构**
+- [x] **Step 1: 固定查询、长任务和 batch request 的 v1 结构**
 
 设计文档必须在实现前明确：查询响应使用顶层字段，不使用 `result` wrapper；`list-items` 使用 `has_convertible_pdf`；inspect-item 固定 `attachment_kind`、`selected_by_default`、`selection_reason` 和 nullable `filename`，linked 可展示但永不默认；Doctor 检查失败只写入 `checks`；查询执行失败使用 `QueryErrorResponse`。长任务保留七种 event 与 `result_kind`，固定 item/clean-temp summary、sequence 严格递增和唯一 terminal，并冻结 `ProtocolOutput -> JsonlWriter -> TaskProtocolSession` 的唯一所有权：查询错误由 `run_cli()` 输出，长任务从 run_started 起的全部终态只由同一 session 输出。生产 main 与测试共用 `run_cli(args, protocol_output, run_context)`；插件除逐行 schema 外必须验证 run_id、连续 sequence、item 生命周期与唯一 run terminal。batch request 固定为：
 
@@ -349,8 +350,8 @@ Marker/Zotero/文件系统 -> 不得反向依赖 CLI 或插件
   "schema_version": 1,
   "items": [
     {
-      "item_key": "ABCD1234",
-      "attachment_key": "EFGH5678"
+      "item_key": "ABCD2345",
+      "attachment_key": "EFGH6789"
     }
   ]
 }
@@ -358,18 +359,18 @@ Marker/Zotero/文件系统 -> 不得反向依赖 CLI 或插件
 
 错误码同步加入 `AMBIGUOUS_ASSET_REFERENCE`、`ATTACHMENT_IDENTITY_CHANGED` 和 `INTERNAL_ERROR`。实现开始前仍使用 `protocol_version=1`；Task 1 后的非兼容修改必须引入版本迁移。
 
-- [ ] **Step 2: 写逐字段协议示例并交叉检查**
+- [x] **Step 2: 写逐字段协议示例并交叉检查**
 
 每个 JSON/JSONL 示例必须能被设计文档中的 schema 逐字段解释；`doctor-check-failed.json` 使用 `ok=false` 与 `checks[].code=MARKER_MODEL_DOWNLOAD_REQUIRED`，不得出现 `DoctorResponse.error`。`inspect-item-success.json` 同时包含 stored 和 linked candidate，并断言 linked 的 `selected_by_default=false`。`item-task.jsonl` 与 `clean-temp-task.jsonl` 分别覆盖两种 `result_kind`；`task-unexpected-failure.jsonl` 固定为 `run_started sequence=1`、`item_started sequence=2`、`run_failed sequence=3`，三行 run_id 相同且不存在第二 terminal。Python session 测试与插件 ProtocolState 测试必须同时接受该示例。
 
-- [ ] **Step 3: 重新批准协议后再进入 Task 1**
+- [x] **Step 3: 重新批准协议后再进入 Task 1**
 
 逐项审查设计文档、开发文档和示例的字段名、nullable/optional、枚举与错误码；审查记录必须明确“protocol v1 已冻结”。未获得重新批准时不得开始 Task 1。
 
-- [ ] **Step 4: 提交协议冻结文档**
+- [x] **Step 4: 提交协议冻结文档**
 
 ```powershell
-git add docs/superpowers/specs/literature-pipeline-design.md docs/protocol-v1-examples
+git add docs/superpowers/plans/literature-pipeline-phase1-implementation-plan.md docs/superpowers/specs/literature-pipeline-design.md docs/protocol-v1-examples
 git commit -m "docs: freeze phase one protocol"
 ```
 
@@ -562,11 +563,11 @@ from literature_pipeline.protocol.output import ProtocolOutput
 def test_writer_emits_monotonic_valid_jsonl() -> None:
     output = StringIO()
     writer = ProtocolOutput(output).create_jsonl_writer(run_id="run-1")
-    writer.item_succeeded("ABCD1234", warnings=[])
+    writer.item_succeeded("ABCD2345", warnings=[])
     writer.item_skipped(
-        "EFGH5678",
+        "EFGH6789",
         reason="fingerprints_match",
-        warnings=[WarningProblem(code=WarningCode.PDF_METADATA_MISMATCH, message="m", suggestion="s")],
+        warnings=[WarningProblem(code=WarningCode.PDF_METADATA_MISMATCH, message="m", suggestion="s", retryable=False)],
     )
     rows = [json.loads(line) for line in output.getvalue().splitlines()]
     assert [row["sequence"] for row in rows] == [1, 2]
@@ -584,6 +585,7 @@ def test_summary_uses_five_mutually_exclusive_counts() -> None:
     ))
     payload = json.loads(output.getvalue())
     assert payload["result_kind"] == "item_summary"
+    assert "details" not in payload
     summary = payload["summary"]
     counts = {key: value for key, value in summary.items() if key != "total"}
     assert sum(counts.values()) == summary["total"]
@@ -821,14 +823,21 @@ def merge_warnings(*groups: Iterable[WarningProblem]) -> tuple[WarningProblem, .
     return tuple(merged)
 ```
 
-测试验证 warning 去重但不排序；`ValidationResult`、`ReleaseResult`、`RecoverySourceContext` 和 `StaleLockClearResult` 的所有矛盾组合均被模型 validator 拒绝。`PromotionResult` 成功即返回 warnings，任何 promotion 失败统一抛 `PipelineError`，不保留可矛盾的 `promoted` bool。随后使用第 4 节事件模型；`writer.py` 只负责单调 sequence 的底层事件序列化，所有 writer 必须由 `ProtocolOutput.create_jsonl_writer()` 构造，禁止业务代码自行绑定 stdout；长任务生命周期由 `TaskProtocolSession` 唯一管理：
+测试验证 warning 去重但不排序；`WarningProblem.retryable` 的 Python 默认值固定为 `False`，wire 序列化必须使用 `exclude_defaults=False`，确保默认值仍输出为必填 boolean。`ValidationResult`、`ReleaseResult`、`RecoverySourceContext` 和 `StaleLockClearResult` 的所有矛盾组合均被模型 validator 拒绝。`PromotionResult` 成功即返回 warnings，任何 promotion 失败统一抛 `PipelineError`，不保留可矛盾的 `promoted` bool。`queries.py` 的 `DoctorResponse` validator 必须强制 `ok == all(check.ok for check in checks)`，包括空 checks 只能配 `ok=True`，并测试两种 mismatch 均被拒绝。随后使用第 4 节事件模型；`writer.py` 只负责单调 sequence 的底层事件序列化，所有 writer 必须由 `ProtocolOutput.create_jsonl_writer()` 构造，禁止业务代码自行绑定 stdout；长任务生命周期由 `TaskProtocolSession` 唯一管理：
 
 ```python
 import json
 from datetime import UTC, datetime
 from io import TextIOBase
 from literature_pipeline.domain.errors import WarningProblem
-from literature_pipeline.protocol.events import CleanTempDetails, CleanTempSummary, EventBase, ItemRunSummary
+from literature_pipeline.protocol.events import (
+    CleanTempDetails,
+    CleanTempRunCompleted,
+    CleanTempSummary,
+    EventBase,
+    ItemRunCompleted,
+    ItemRunSummary,
+)
 
 
 class JsonlWriter:
@@ -848,7 +857,7 @@ class JsonlWriter:
             "sequence": self._sequence,
             "timestamp": datetime.now(UTC),
         })
-        self._stream.write(row.model_dump_json() + "\n")
+        self._stream.write(row.model_dump_json(exclude_defaults=False) + "\n")
         self._stream.flush()
 
     def item_succeeded(self, item_key: str, warnings: list[WarningProblem]) -> None:
@@ -858,13 +867,13 @@ class JsonlWriter:
         self._emit(ItemSkipped(run_id=self._run_id, sequence=0, timestamp=datetime.now(UTC), item={"item_key": item_key}, reason=reason, warnings=warnings))
 
     def item_run_completed(self, summary: ItemRunSummary) -> None:
-        self._emit(RunCompleted(run_id=self._run_id, sequence=0, timestamp=datetime.now(UTC), result_kind="item_summary", summary=summary))
+        self._emit(ItemRunCompleted(run_id=self._run_id, sequence=0, timestamp=datetime.now(UTC), result_kind="item_summary", summary=summary))
 
     def clean_temp_run_completed(self, summary: CleanTempSummary, details: CleanTempDetails) -> None:
-        self._emit(RunCompleted(run_id=self._run_id, sequence=0, timestamp=datetime.now(UTC), result_kind="clean_temp_summary", summary=summary, details=details))
+        self._emit(CleanTempRunCompleted(run_id=self._run_id, sequence=0, timestamp=datetime.now(UTC), result_kind="clean_temp_summary", summary=summary, details=details))
 ```
 
-代码文件补齐示例所需 imports，并为 `run_started`、`item_started`、`item_failed`、`run_failed` 增加对称 Writer 方法。`TaskProtocolSession.__init__()` 必须验证 `writer.run_id == run_context.run_id`。`TaskEvent` 必须包含全部七种事件；`tests/unit/protocol/test_session.py` 通过 `ProtocolOutput(StringIO()).create_jsonl_writer(run_context.run_id)` 构造唯一 session，覆盖 `run_started sequence=1 -> item_started sequence=2 -> unexpected error -> run_failed sequence=3`、writer/context run_id mismatch、double start、item 未 started、double item terminal、double run terminal、terminal 后继续事件、尚未 start 的 `fail_run()`、run_id 不变和 sequence 连续。查询错误测试断言不创建 task event，INTERNAL_ERROR 测试断言只输出一次。实现必须逐字段匹配 Task 0 已批准的协议示例，不得在本 Task 临时修改设计。
+`events.py` 定义共享 `WireTimestamp`：Pydantic 拒绝 naive datetime，把 aware datetime 转为 UTC，并由唯一 serializer 固定输出 `YYYY-MM-DDTHH:MM:SSZ`（无 offset、无小数秒）；上面所有 `datetime.now(UTC)` 都必须经该 field serializer 输出。测试覆盖 naive 拒绝、offset 输入转 UTC、秒级 `Z` 输出、无效 calendar/time 字符串拒绝。代码文件补齐示例所需 imports，并为 `run_started`、`item_started`、`item_failed`、`run_failed` 增加对称 Writer 方法。`TaskProtocolSession.__init__()` 必须验证 `writer.run_id == run_context.run_id`。`TaskEvent` 必须包含全部七种事件，其中 `run_completed` 是以 `result_kind` 区分的 `ItemRunCompleted | CleanTempRunCompleted` strict union，不定义 nullable-details 通用模型；`tests/unit/protocol/test_session.py` 通过 `ProtocolOutput(StringIO()).create_jsonl_writer(run_context.run_id)` 构造唯一 session，覆盖 `run_started sequence=1 -> item_started sequence=2 -> unexpected error -> run_failed sequence=3`、writer/context run_id mismatch、double start、item 未 started、double item terminal、double run terminal、terminal 后继续事件、尚未 start 的 `fail_run()`、run_id 不变和 sequence 连续。查询错误测试断言不创建 task event，INTERNAL_ERROR 测试断言只输出一次。实现必须逐字段匹配 Task 0 已批准的协议示例，不得在本 Task 临时修改设计。
 
 `ProtocolOutput.from_stdout_fd()` 固定执行 `protocol_fd = os.dup(1)` 后以 UTF-8、LF、line buffering 打开独立 stream；`write_json()` 只接受 Pydantic model，输出恰好一个 JSON document 加 LF。`tests/unit/protocol/test_output.py` 覆盖：创建后重定向 `sys.stdout` 或临时重定向 fd 1 时协议仍写入原 stdout、`os.write(1, ...)` 不进入协议 stream、查询单 JSON、长任务 JSONL、关闭后拒绝再次写入。`RunContext(run_id, started_at)` 与 `ProtocolOutput` 在参数解析前构造；Task 13 再覆盖 PipelineError、INTERNAL_ERROR 和 Click 参数错误均使用同一实例。
 
@@ -946,11 +955,11 @@ def build_zotero_db(path: Path) -> Path:
     connection.executemany(
         "INSERT INTO items VALUES (?, ?, ?, ?)",
         [
-            (1, 1, "ABCD1234", "2026-07-10T10:00:00Z"),
-            (2, 1, "EFGH5678", "2026-07-10T10:00:00Z"),
-            (3, 2, "PDF00001", "2026-07-10T10:01:00Z"),
-            (4, 2, "LINK0001", "2026-07-10T10:02:00Z"),
-            (5, 2, "PDF00002", "2026-07-10T10:03:00Z"),
+            (1, 1, "ABCD2345", "2026-07-10T10:00:00Z"),
+            (2, 1, "EFGH6789", "2026-07-10T10:00:00Z"),
+            (3, 2, "PDF23456", "2026-07-10T10:01:00Z"),
+            (4, 2, "LINK2345", "2026-07-10T10:02:00Z"),
+            (5, 2, "PDF23457", "2026-07-10T10:03:00Z"),
         ],
     )
     connection.execute("INSERT INTO fields VALUES (?, ?)", (1, "title"))
@@ -998,7 +1007,7 @@ def test_keyset_cursor_orders_equal_timestamps_by_item_key(tmp_path) -> None:
     repository = ZoteroRepository(build_zotero_db(tmp_path / "zotero.sqlite"))
     first = repository.list_items(limit=1)
     second = repository.list_items(limit=1, cursor=first.next_cursor)
-    assert [first.items[0].item_key, second.items[0].item_key] == ["ABCD1234", "EFGH5678"]
+    assert [first.items[0].item_key, second.items[0].item_key] == ["ABCD2345", "EFGH6789"]
 ```
 
 - [ ] **Step 3: 运行测试并确认失败**
@@ -1133,7 +1142,7 @@ def attachment_row(
     *,
     title: str = "Full Text",
     kind: Literal["stored", "linked"] = "stored",
-    parent_item_key: str = "ABCD1234",
+    parent_item_key: str = "ABCD2345",
     primary: bool = False,
 ) -> AttachmentCandidate:
     return AttachmentCandidate(
@@ -1150,10 +1159,10 @@ def attachment_row(
 
 def test_discovers_by_mime_then_warns_about_extension(tmp_path: Path) -> None:
     storage = tmp_path / "storage"
-    pdf = storage / "PDF00001" / "paper.bin"
+    pdf = storage / "PDF23456" / "paper.bin"
     pdf.parent.mkdir(parents=True)
     pdf.write_bytes(b"%PDF-1.7\nfixture")
-    rows = [attachment_row("PDF00001", "paper.bin", "application/pdf")]
+    rows = [attachment_row("PDF23456", "paper.bin", "application/pdf")]
     selected = choose_default(discover_all_pdf_candidates(rows))
     assert selected is not None
     result = validate_selected_candidate(storage, selected)
@@ -1162,22 +1171,22 @@ def test_discovers_by_mime_then_warns_about_extension(tmp_path: Path) -> None:
 
 
 def test_does_not_discover_magic_only_file() -> None:
-    rows = [attachment_row("PDF00001", "paper.bin", "application/octet-stream")]
+    rows = [attachment_row("PDF23456", "paper.bin", "application/octet-stream")]
     assert discover_all_pdf_candidates(rows) == ()
 
 
 def test_linked_full_text_never_becomes_default() -> None:
     rows = [
-        attachment_row("LINK0001", None, "application/pdf", title="Publisher Full Text", kind="linked"),
-        attachment_row("PDF00002", "supplement.pdf", "application/pdf", title="Supplementary Material"),
+        attachment_row("LINK2345", None, "application/pdf", title="Publisher Full Text", kind="linked"),
+        attachment_row("PDF23457", "supplement.pdf", "application/pdf", title="Supplementary Material"),
     ]
     candidates = discover_all_pdf_candidates(rows)
-    assert choose_default(candidates).attachment_key == "PDF00002"
+    assert choose_default(candidates).attachment_key == "PDF23457"
 
 
 def test_linked_only_has_no_default() -> None:
     candidates = discover_all_pdf_candidates([
-        attachment_row("LINK0001", None, "application/pdf", title="Full Text", kind="linked"),
+        attachment_row("LINK2345", None, "application/pdf", title="Full Text", kind="linked"),
     ])
     assert choose_default(candidates) is None
 
@@ -1188,17 +1197,17 @@ def test_linked_only_has_no_default() -> None:
 )
 def test_rejects_escape_paths(tmp_path: Path, filename: str) -> None:
     with pytest.raises(PipelineError) as exc_info:
-        validate_selected_candidate(tmp_path / "storage", attachment_row("PDF00001", filename, "application/pdf"))
+        validate_selected_candidate(tmp_path / "storage", attachment_row("PDF23456", filename, "application/pdf"))
     assert exc_info.value.problem.code == ErrorCode.INVALID_STORED_ATTACHMENT_PATH
 
 
 def test_rejects_non_pdf_magic(tmp_path: Path) -> None:
     storage = tmp_path / "storage"
-    pdf = storage / "PDF00001" / "paper.pdf"
+    pdf = storage / "PDF23456" / "paper.pdf"
     pdf.parent.mkdir(parents=True)
     pdf.write_bytes(b"not a pdf")
     with pytest.raises(PipelineError) as exc_info:
-        validate_selected_candidate(storage, attachment_row("PDF00001", "paper.pdf", "application/pdf"))
+        validate_selected_candidate(storage, attachment_row("PDF23456", "paper.pdf", "application/pdf"))
     assert exc_info.value.problem.code == ErrorCode.PDF_SIGNATURE_INVALID
 ```
 
@@ -1264,7 +1273,7 @@ def validate_selected_candidate(storage_root: Path, selected: AttachmentCandidat
         signature = stream.read(5)
     if signature != b"%PDF-":
         raise PipelineError(ErrorProblem(code=ErrorCode.PDF_SIGNATURE_INVALID, message="Selected attachment does not begin with %PDF-.", suggestion="Select a valid PDF attachment.", retryable=False))
-    warning = None if mime_pdf == extension_pdf else WarningProblem(code=WarningCode.PDF_METADATA_MISMATCH, message="PDF MIME and extension metadata differ.", suggestion="Correct the attachment metadata in Zotero.")
+    warning = None if mime_pdf == extension_pdf else WarningProblem(code=WarningCode.PDF_METADATA_MISMATCH, message="PDF MIME and extension metadata differ.", suggestion="Correct the attachment metadata in Zotero.", retryable=False)
     attachment = SelectedAttachment(**selected.model_dump(), source_path=candidate)
     warnings = () if warning is None else (warning,)
     return ResolvedAttachment(attachment=attachment, warnings=warnings)
@@ -1526,8 +1535,8 @@ def test_adapter_loads_converter_once_for_batch(mocker, tmp_path: Path, lock_ide
     pdf = tmp_path / "paper.pdf"
     pdf.write_bytes(b"%PDF-1.7\nfixture")
     run_workdir = TempWorkdir.create("run", lock_identity, kind=TempWorkdirKind.MARKER_WORKDIR, temp_root=tmp_path)
-    first_workdir = run_workdir.item_marker_dir("ABCD1234")
-    second_workdir = run_workdir.item_marker_dir("EFGH5678")
+    first_workdir = run_workdir.item_marker_dir("ABCD2345")
+    second_workdir = run_workdir.item_marker_dir("EFGH6789")
     adapter.convert(pdf, first_workdir)
     adapter.convert(pdf, second_workdir)
     assert factory.call_count == 1
@@ -1788,11 +1797,11 @@ git commit -m "feat: adapt Marker and normalize markdown"
 
 ```python
 def test_begin_creates_item_root_for_first_import(transaction_manager, vault, lock) -> None:
-    item_dir = vault / "_items" / "ABCD1234"
+    item_dir = vault / "_items" / "ABCD2345"
     assert not item_dir.exists()
 
     handle = transaction_manager.begin(
-        vault, "ABCD1234", "r1", TransactionOperation.FULL_CONVERSION, lock,
+        vault, "ABCD2345", "r1", TransactionOperation.FULL_CONVERSION, lock,
     )
 
     assert item_dir.is_dir()
@@ -1801,7 +1810,7 @@ def test_begin_creates_item_root_for_first_import(transaction_manager, vault, lo
 
 
 def test_begin_writes_journal_before_creating_staging(transaction_manager, vault, lock, mocker) -> None:
-    item_dir = vault / "_items" / "ABCD1234"
+    item_dir = vault / "_items" / "ABCD2345"
     original_mkdir = Path.mkdir
 
     def assert_journal_then_mkdir(path: Path, *args, **kwargs) -> None:
@@ -1810,15 +1819,15 @@ def test_begin_writes_journal_before_creating_staging(transaction_manager, vault
         original_mkdir(path, *args, **kwargs)
 
     mocker.patch.object(Path, "mkdir", autospec=True, side_effect=assert_journal_then_mkdir)
-    handle = transaction_manager.begin(vault, "ABCD1234", "r1", TransactionOperation.FULL_CONVERSION, lock)
+    handle = transaction_manager.begin(vault, "ABCD2345", "r1", TransactionOperation.FULL_CONVERSION, lock)
     assert handle.staging_dir == item_dir / ".staging-r1"
 
 
 def test_begin_staging_mkdir_failure_keeps_recovery_evidence(transaction_manager, vault, lock, mocker) -> None:
-    item_dir = vault / "_items" / "ABCD1234"
+    item_dir = vault / "_items" / "ABCD2345"
     mocker.patch.object(transaction_manager, "_mkdir_staging", side_effect=OSError("disk"))
     with pytest.raises(PipelineError):
-        transaction_manager.begin(vault, "ABCD1234", "r1", TransactionOperation.FULL_CONVERSION, lock)
+        transaction_manager.begin(vault, "ABCD2345", "r1", TransactionOperation.FULL_CONVERSION, lock)
     assert (item_dir / ".transaction.json").is_file()
 ```
 
@@ -2073,20 +2082,20 @@ from literature_pipeline.vault.notes import initialize_notes_after_commit
 
 
 def test_notes_are_created_once_and_never_overwritten(tmp_path, lock_identity) -> None:
-    item = tmp_path / "_items" / "ABCD1234"
-    first = initialize_notes_after_commit(item, "ABCD1234", lock_identity, full_conversion_committed=True, had_historical_success_manifest=False)
+    item = tmp_path / "_items" / "ABCD2345"
+    first = initialize_notes_after_commit(item, "ABCD2345", lock_identity, full_conversion_committed=True, had_historical_success_manifest=False)
     assert first.created is True
     assert first.warnings == ()
     notes = item / "notes.md"
     notes.write_text("用户内容", encoding="utf-8")
-    assert initialize_notes_after_commit(item, "ABCD1234", lock_identity, full_conversion_committed=True, had_historical_success_manifest=True).created is False
+    assert initialize_notes_after_commit(item, "ABCD2345", lock_identity, full_conversion_committed=True, had_historical_success_manifest=True).created is False
     assert notes.read_text(encoding="utf-8") == "用户内容"
 
 
 def test_deleted_notes_are_not_recreated_by_automatic_flow(tmp_path, lock_identity) -> None:
-    item = tmp_path / "_items" / "ABCD1234"
+    item = tmp_path / "_items" / "ABCD2345"
     item.mkdir(parents=True)
-    initialize_notes_after_commit(item, "ABCD1234", lock_identity, full_conversion_committed=True, had_historical_success_manifest=True)
+    initialize_notes_after_commit(item, "ABCD2345", lock_identity, full_conversion_committed=True, had_historical_success_manifest=True)
     assert not (item / "notes.md").exists()
 ```
 
@@ -2129,9 +2138,9 @@ git commit -m "feat: preserve notes and metadata body ownership"
 ```python
 def test_matching_fingerprints_skip_without_marker(orchestrator, converter, lock_identity, tmp_path) -> None:
     outcome = orchestrator.convert_one(
-        request_for("ABCD1234"),
+        request_for("ABCD2345"),
         lock_identity,
-        tmp_path / "run-workdir" / "ABCD1234",
+        tmp_path / "run-workdir" / "ABCD2345",
     )
     assert outcome.kind == "skipped"
     assert outcome.reason == "fingerprints_match"
@@ -2338,7 +2347,7 @@ Cleaner 对 `marker_workdir` 与 `diagnostic_workdir` 使用同一验证流程�
 
 转换命令调用 `TempWorkdir.create(run_id, lock_identity, kind=MARKER_WORKDIR)`，验证 lock 属于当前命令 Vault 后创建目录；MarkerAdapter 只接收已创建的 item marker dir，不自行选择系统路径。若 `doctor --full` 需要临时目录，固定调用 `TempWorkdir.create(run_id, None, kind=DIAGNOSTIC_WORKDIR)` 创建 `<system-temp>/literature-pipeline/<run-id>/` 并写 diagnostic owner，不得写 Vault 文献。
 
-clean-temp 测试必须解析最终 `RunCompleted(result_kind="clean_temp_summary")`，验证 `CleanTempSummary` 和 details；不得使用五类 item summary。
+clean-temp 测试必须解析最终 `CleanTempRunCompleted(result_kind="clean_temp_summary")`，验证 `CleanTempSummary` 和 details；不得使用五类 item summary。
 
 - [ ] **Step 4: 运行测试并确认失败**
 
@@ -2433,7 +2442,7 @@ def test_invalid_cursor_returns_stable_json_error() -> None:
 def test_convert_emits_single_item_terminal_and_run_terminal(monkeypatch, fake_container, tmp_path) -> None:
     monkeypatch.setattr("literature_pipeline.cli.dependencies.build_container", lambda: fake_container)
     exit_code, stdout = invoke_operational(
-        ["convert", "--item-key", "ABCD1234", "--vault", str(tmp_path)],
+        ["convert", "--item-key", "ABCD2345", "--vault", str(tmp_path)],
     )
     assert exit_code == 0
     rows = [json.loads(line) for line in stdout.splitlines()]
@@ -2674,7 +2683,7 @@ describe("taskEventSchema", () => {
       sequence: 1,
       event: "item_skipped",
       timestamp: "2026-07-10T11:00:00Z",
-      item: { item_key: "ABCD1234" },
+      item: { item_key: "ABCD2345" },
       reason: "fingerprints_match",
       warnings: [],
     });
@@ -2781,7 +2790,7 @@ Expected: FAIL，protocol 和 client 模块不存在；生成并提交 `package-
 
 - [ ] **Step 5: 实现 Zod 联合、查询客户端和流式任务客户端**
 
-`protocol.ts` 对七种 event 建立严格 schema，并新增 `ListItemsResponse`、`InspectItemResponse`、`DoctorResponse`、`QueryErrorResponse` 的 Zod schema；字段、nullable/optional 和 stored/linked 枚举必须与 Python 查询模型一致。`run_completed` 再按 `result_kind` 验证 item summary 或 clean-temp summary，禁止多余字段。每个 `runTask` 创建独立 `ProtocolState`：首条必须是 run_started；锁定 run_id；`expectedSequence` 从 1 严格逐条加一；`activeItems`/`terminalItems` 验证 item 生命周期；run terminal 只能出现一次；run_completed 时 activeItems 必须为空；run terminal 后拒绝任何事件。`cli-client.ts` 使用 `child_process.spawn(executable, args, {shell: false, windowsHide: true, env})`；`runTask` 按换行缓冲 stdout，逐行 parse + Zod validate + protocol state transition；`runQuery` 收集完整 stdout，trim 前后空白后只接受一个 JSON document并用命令对应 schema 校验。stderr 只进入日志回调。
+`protocol.ts` 对七种 event 建立严格 schema，并新增 `ListItemsResponse`、`InspectItemResponse`、`DoctorResponse`、`QueryErrorResponse` 的 Zod schema；字段、nullable/optional 和 stored/linked 枚举必须与 Python 查询模型一致。`WireTimestamp` 使用只接受 `YYYY-MM-DDTHH:MM:SSZ` 的精确正则并 refinement 校验真实 calendar/time，拒绝 offset 与小数秒。`DoctorResponse` refinement 强制 `ok === checks.every(check => check.ok)`，包括空 checks。`WarningProblem.retryable` 是必填 boolean。`run_completed` 使用以 `result_kind` 为 discriminator 的严格 `ItemRunCompleted | CleanTempRunCompleted` union：item schema 不包含 `details`，clean-temp schema 要求 `details`，禁止 nullable-details 通用 schema 和多余字段。每个 `runTask` 创建独立 `ProtocolState`：首条必须是 run_started；锁定 run_id；`expectedSequence` 从 1 严格逐条加一；`activeItems`/`terminalItems` 验证 item 生命周期；run terminal 只能出现一次；run_completed 时 activeItems 必须为空；run terminal 后拒绝任何事件。`cli-client.ts` 使用 `child_process.spawn(executable, args, {shell: false, windowsHide: true, env})`；`runTask` 按换行缓冲 stdout，逐行 parse + Zod validate + protocol state transition；`runQuery` 收集完整 stdout，trim 前后空白后只接受一个 JSON document并用命令对应 schema 校验。stderr 只进入日志回调。
 
 ```typescript
 export class CliClient {
@@ -2841,7 +2850,7 @@ class RequestFileManager {
 }
 ```
 
-`createBatchRequest(items)` 只序列化 `{"schema_version":1,"items":[{"item_key":"ABCD1234","attachment_key":"EFGH5678"}]}`；`attachment_key` 未选择时省略。文件位于 OS temp 或插件专用系统 cache，不得写入 Vault，也不得包含 PDF、Zotero DB、Vault、Python 环境的绝对路径。实现顺序固定为：随机临时文件 -> UTF-8 写入 -> flush/fsync/close -> 原子 rename 为正式 request file -> 启动 CLI -> 调用方 `finally` 执行 `remove(path)`；删除失败只写插件日志，不改变 run terminal。插件卸载时清理本插件本次会话尚存的 request files。
+`createBatchRequest(items)` 只序列化 `{"schema_version":1,"items":[{"item_key":"ABCD2345","attachment_key":"EFGH6789"}]}`；`attachment_key` 未选择时省略。文件位于 OS temp 或插件专用系统 cache，不得写入 Vault，也不得包含 PDF、Zotero DB、Vault、Python 环境的绝对路径。实现顺序固定为：随机临时文件 -> UTF-8 写入 -> flush/fsync/close -> 原子 rename 为正式 request file -> 启动 CLI -> 调用方 `finally` 执行 `remove(path)`；删除失败只写插件日志，不改变 run terminal。插件卸载时清理本插件本次会话尚存的 request files。
 
 测试覆盖中文/空格 temp 路径、写完后才 spawn、spawn 失败清理、任务中途失败清理、插件卸载清理和清理失败不改变任务结果。
 
@@ -3024,7 +3033,7 @@ def test_fake_subprocess_convert_then_skip(e2e_workspace) -> None:
         "tests.support.fake_cli",
         "convert",
         "--item-key",
-        "ABCD1234",
+        "ABCD2345",
         "--vault",
         str(e2e_workspace.vault),
     ]

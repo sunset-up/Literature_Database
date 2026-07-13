@@ -1,0 +1,4 @@
+{"protocol_version":1,"run_id":"run-item-example","sequence":1,"event":"run_started","timestamp":"2026-07-10T11:00:00Z"}
+{"protocol_version":1,"run_id":"run-item-example","sequence":2,"event":"item_started","timestamp":"2026-07-10T11:00:01Z","item":{"item_key":"ABCD2345"}}
+{"protocol_version":1,"run_id":"run-item-example","sequence":3,"event":"item_succeeded","timestamp":"2026-07-10T11:00:02Z","item":{"item_key":"ABCD2345"},"warnings":[]}
+{"protocol_version":1,"run_id":"run-item-example","sequence":4,"event":"run_completed","timestamp":"2026-07-10T11:00:03Z","result_kind":"item_summary","summary":{"total":1,"succeeded":1,"succeeded_with_warnings":0,"skipped":0,"skipped_with_warnings":0,"failed":0}}
