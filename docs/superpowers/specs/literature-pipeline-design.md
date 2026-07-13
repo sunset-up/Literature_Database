@@ -1,8 +1,16 @@
-# AI 文献转换流水线个人单机版设计方案
+# 文献转换流水线 Phase 1 架构与协议规范
 
-**状态：已批准进入 Phase 1 完整实现**
+**状态：有条件批准；完成 Task 0 protocol v1 冻结与重新批准后进入 Phase 1 实现**
 
-## 1. 项目定位
+## 0. 文档权威性与变更规则
+
+本文档是 Phase 1 架构、组件职责、领域契约、文件所有权、事务恢复和 CLI protocol v1 的唯一规范来源。迁移完成后，执行计划、代码示例、测试和插件实现均不得独立定义第二套接口或状态语义；发生冲突时以本文档为准。
+
+本文档由经过五轮评审的 development plan 合并而来；迁移时重叠内容以该 development plan 的最新版本为准，原设计文档仅保留未被否定的独有决策。历史 review recommendations 保留日期用于审计，但不构成运行时规范来源。
+
+规范要求使用稳定标识：`SCOPE-*`（范围）、`ARCH-*`（架构与职责）、`DATA-*`（数据与文件）、`OUTPUT-*`（输出）、`LOCK-*`（锁）、`TXN-*`（事务恢复）、`PROTO-*`（CLI 协议）、`OPS-*`（诊断运维）和 `TEST-*`（验收）。执行计划必须引用这些标识，不引用本文档行号。
+
+## 1. 项目定位（SCOPE-1）
 
 本项目是面向单用户、单设备、个人 Zotero Library 和单个 Obsidian Vault 的本地文献转换工具。
 
@@ -20,7 +28,7 @@
 
 支持 Windows、macOS 和 Linux 桌面端。Android 和 iOS 只能查看同步后的 Markdown 和图片，不能运行 Python 或 Marker。Obsidian 插件必须声明为 desktop-only。
 
-## 2. Phase 1 范围
+## 2. Phase 1 范围（SCOPE-2）
 
 Phase 1 实现以下本地流水线：
 
@@ -46,7 +54,7 @@ Phase 1 实现以下本地流水线：
 
 Phase 1 不实现 AI 摘要、知识抽取或知识图谱。
 
-## 3. 明确不在当前范围内
+## 3. 明确不在当前范围内（SCOPE-3）
 
 - Zotero Group Library。
 - portable library identity 和跨设备 canonical path。
@@ -60,7 +68,7 @@ Phase 1 不实现 AI 摘要、知识抽取或知识图谱。
 
 未来增加上述能力时必须保持现有 manifest 可迁移，并且不得改变 `notes.md` 的用户所有权。
 
-## 4. 核心决策
+## 4. 核心决策（ARCH-1）
 
 - Marker 是唯一 Phase 1 转换引擎，通过 `MarkerAdapter` 隔离第三方调用。
 - 当前仅支持个人 Zotero Library，使用 Zotero `item_key` 作为文献目录标识。
@@ -75,7 +83,7 @@ Phase 1 不实现 AI 摘要、知识抽取或知识图谱。
 - 默认日志写入操作系统日志目录，不写入 Vault。
 - 使用已有 Conda 环境 `literature_database`，插件优先直接调用其中的 Python 或 CLI 可执行文件。
 
-## 5. 简化架构
+## 5. 简化架构（ARCH-2）
 
 ```text
 Obsidian Plugin（桌面端）
@@ -91,11 +99,15 @@ Python CLI
   |- AttachmentResolver
   |- ConversionOrchestrator
   |- MarkerAdapter
+  |- MarkerMarkdownNormalizer
+  |- OutputBuilder
   |- MetadataSynchronizer
   |- VaultExporter
   |- ManifestStore
+  |- GeneratedOutputValidator
   |- SimpleWriteLock
   |- TransactionManager
+  |- ProtocolOutput / TaskProtocolSession
   `- DiagnosticsService
 ```
 
@@ -104,18 +116,159 @@ Python CLI
 - `ZoteroRepository`：严格只读查询个人 Zotero 数据库。
 - `ZoteroSchemaMapper`：集中定义受支持 Zotero schema 的表、字段和 SQL。
 - `AttachmentResolver`：在父文献的直接 stored attachments 中选择一个 PDF，并解析 `storage/<attachment-key>/` 路径。
-- `ConversionOrchestrator`：协调查询、锁、恢复、转换决策、事务和协议终态。
+- `ConversionOrchestrator`：协调锁、恢复、附件与 source snapshot、转换决策和输出事务；不拥有 CLI terminal 状态机。
 - `MarkerAdapter`：加载 Marker、复用模型并返回 Markdown 和资源。
+- `MarkerMarkdownNormalizer`：规范化 Markdown/HTML/Obsidian 图片语法、canonical asset 命名和 external-image policy；危险本地引用在转换阶段立即失败。
+- `OutputBuilder`：只在内存中组装 frontmatter、正文、assets、manifest 和 warnings，不写 Vault。
 - `MetadataSynchronizer`：只更新 frontmatter 和 manifest，不运行 Marker。
-- `VaultExporter`：规范化并验证 Markdown 和资源。
-- `ManifestStore`：读取、迁移和验证 manifest 及各类指纹。
+- `VaultExporter`：只向 `TransactionHandle` 登记的 staging 写入 PreparedOutput，不规范化 Markdown、不验证 generated、不决定 promotion。
+- `ManifestStore`：只读取、迁移、序列化和验证 manifest schema/内部字段，不访问 article body 或 assets。
+- `GeneratedOutputValidator`：generated/staging 文件系统完整性的唯一校验组件，负责 article/body hash、frontmatter、asset、引用、containment、symlink/reparse point 和 orphan 检查。
 - `SimpleWriteLock`：通过原子排他创建实现本机单写任务约束。
-- `TransactionManager`：管理 staging、backup、journal、promotion、rollback 和启动恢复。
+- `TransactionManager`：安全创建首次 item root，管理 staging、backup、journal、promotion、rollback 和两阶段恢复。
+- `ProtocolOutput`：正常和异常 operational protocol 的唯一 stdout stream owner。
+- `TaskProtocolSession`：长任务 run/item 生命周期、sequence 和唯一 terminal 的所有者。
 - `DiagnosticsService`：实现 `doctor`、`verify`、临时目录诊断和脱敏诊断导出。
 
 插件不直接查询 SQLite、不拼接 Marker 命令，也不实现转换状态判断。Python CLI 可以脱离 Obsidian 独立运行和测试。
 
-## 6. 文献身份与 Zotero URI
+### 5.1 核心服务接口（ARCH-3）
+
+以下签名是跨模块规范接口。执行计划中的实现片段只能实现这些接口，不得改名、退回自由字符串或增加第二个职责所有者：
+
+```python
+class ManifestStore:
+    def load(self, generated_dir: Path) -> Manifest: ...
+    def serialize(self, manifest: Manifest) -> bytes: ...
+    def validate_manifest(self, manifest: Manifest) -> None: ...
+
+
+class VaultExporter:
+    def write_staging(
+        self,
+        handle: TransactionHandle,
+        prepared: PreparedOutput,
+        lock: LockIdentity,
+    ) -> None: ...
+
+
+class GeneratedOutputValidator:
+    def validate(self, generated_dir: Path, manifest: Manifest) -> ValidationResult: ...
+
+
+class TransactionManager:
+    def begin(
+        self,
+        vault: Path,
+        item_key: str,
+        run_id: str,
+        operation: TransactionOperation,
+        lock: LockIdentity,
+    ) -> TransactionHandle: ...
+    def mark_staging_validated(self, handle: TransactionHandle, lock: LockIdentity) -> None: ...
+    def inspect_recovery(self, item_dir: Path, lock: LockIdentity) -> RecoveryInspection: ...
+    def apply_recovery(
+        self,
+        inspection: RecoveryInspection,
+        source: RecoverySourceContext | None,
+        lock: LockIdentity,
+    ) -> RecoveryResult: ...
+    def promote(self, handle: TransactionHandle, lock: LockIdentity) -> PromotionResult: ...
+
+
+class ConversionOrchestrator:
+    def convert_one(
+        self,
+        request: ConvertRequest,
+        lock: LockIdentity,
+        workdir: Path,
+    ) -> ItemOutcome: ...
+    def refresh_metadata(self, request: RefreshRequest, lock: LockIdentity) -> ItemOutcome: ...
+```
+
+`ValidationResult` 强制 `valid=True -> error=None`、`valid=False -> error` 必填。`ReleaseResult` 强制 `released=True -> error=None`、`released=False -> error` 必填；warning 可以与成功释放并存。`PromotionResult` 只承载 warnings，成功即返回，失败统一抛 `PipelineError`，不设置 `promoted` bool。`RecoverySourceContext` 强制 accessible/source 一致：accessible 时必须有 `SourceSnapshot`，inaccessible 时 source 必须为 None。`StaleLockClearResult` 的 status/code 映射固定为：no_lock/None、stale_lock_cleared/STALE_WRITE_LOCK_CLEARED、active_lock/WRITE_TASK_ALREADY_RUNNING，以及 uncertain/LOCK_METADATA_INVALID、PROCESS_IDENTITY_UNAVAILABLE 或 LOCK_CHANGED_DURING_CLEANUP。
+
+所有公开 repository、resolver、adapter、store、lock、transaction 和 service 边界只抛 `PipelineError(ErrorProblem)`；原生异常必须在边界转换。unexpected exception 只由 CLI 最外层映射为 INTERNAL_ERROR，traceback 只进入脱敏日志/stderr。warnings 统一通过 `merge_warnings()` 按来源顺序合并，以 `(code, message, suggestion)` 去重但不排序；所有非失败 item terminal 必须携带完整 warnings。
+
+### 5.2 ProtocolOutput、RunContext 与任务状态机（PROTO-1）
+
+operational command 启动后、Typer/Click 参数解析前必须创建一个 `RunContext` 和一个 `ProtocolOutput`。`ProtocolOutput.from_stdout_fd()` 使用 `os.dup(1)` 保存原始 stdout，再固定以 `encoding="utf-8"`、`newline="\n"`、`buffering=1` 打开独立 stream。查询 JSON 和每条 JSONL 都恰好以一个 LF 结束；Windows 不得产生 CRLF。业务模块禁止直接调用 `print()` 或 `sys.stdout.write()` 输出协议。
+
+```python
+class RunContext(StrictModel):
+    run_id: str
+    started_at: datetime
+
+
+class ProtocolOutput:
+    @classmethod
+    def from_stdout_fd(cls) -> "ProtocolOutput": ...
+    def write_json(self, payload: BaseModel) -> None: ...
+    def create_jsonl_writer(self, run_id: str) -> JsonlWriter: ...
+    def close(self) -> None: ...
+
+
+class TaskProtocolSession:
+    def __init__(self, writer: JsonlWriter, run_context: RunContext) -> None: ...
+    @property
+    def started(self) -> bool: ...
+    @property
+    def terminal_emitted(self) -> bool: ...
+    def start(self) -> None: ...
+    def start_item(self, item_key: str) -> None: ...
+    def succeed_item(self, item_key: str, warnings: tuple[WarningProblem, ...]) -> None: ...
+    def skip_item(self, item_key: str, reason: str, warnings: tuple[WarningProblem, ...]) -> None: ...
+    def fail_item(self, item_key: str, problem: ErrorProblem) -> None: ...
+    def complete(self, summary: ItemRunSummary | CleanTempSummary, details: CleanTempDetails | None = None) -> None: ...
+    def fail_run(self, problem: ErrorProblem) -> None: ...
+```
+
+查询命令不捕获 `PipelineError`，由 `run_cli()` 输出一个 `QueryErrorResponse`。长任务只创建一个 `ProtocolOutput -> JsonlWriter -> TaskProtocolSession` 链；task session 是从 `run_started` 起的唯一事件和 terminal owner。session 必须验证 writer/run context 的 run_id 相同；start 只能一次；item terminal 前必须有 item_started；每个 item 只有一个 terminal；active item 未结束时禁止 complete；run terminal 只有一个；run terminal 后禁止事件；sequence 从 1 连续递增。尚未 start 的 `fail_run()` 先输出 run_started，再输出 run_failed。
+
+生产入口与测试入口统一为：
+
+```python
+def run_cli(
+    args: list[str],
+    protocol_output: ProtocolOutput,
+    run_context: RunContext,
+) -> int: ...
+```
+
+`main()` 只负责从 duplicated stdout 构造 ProtocolOutput、创建 RunContext、调用 `run_cli(sys.argv[1:], ...)`、关闭 stream 并以返回值退出。`run_cli()` 处理参数解析错误、查询错误、session 尚未 start 的 task 错误，以及对已创建 session 调用同一 `fail_run()`；不得新建第二个 writer。CliRunner 只验证 callback 参数绑定、成功路径、命令注册、help 和 version；参数错误协议必须直接测试 `run_cli()`，并与 `python -m literature_pipeline` subprocess payload 对比。help、version 和 shell completion 是人类可读例外，不走业务 JSON/JSONL。
+
+### 5.3 插件流协议验证（PROTO-2）
+
+插件对每行先做严格 Zod schema 校验，再维护完整流状态：
+
+```typescript
+type ProtocolState = {
+  runId: string | null;
+  expectedSequence: number;
+  runStarted: boolean;
+  runTerminal: boolean;
+  activeItems: Set<string>;
+  terminalItems: Set<string>;
+};
+```
+
+插件必须拒绝：run_id 改变、sequence 重复或跳号、第一条不是 run_started、item terminal 没有对应 item_started、同一 item 重复 terminal、run terminal 后继续事件、两个 run terminal，以及仍有 active item 时 run_completed。进程退出但缺少 terminal、存在半行或 stdout 混入非 JSON 同样是协议错误；stderr 永不参与结果解析。
+
+### 5.4 输出与事务职责边界（OUTPUT-1、TXN-1）
+
+Marker 和 `OutputBuilder.prepare()` 只使用系统 workdir 与内存，不修改 Vault。完整转换顺序固定为：resolve attachment -> `SourceSnapshot` -> converter identity -> Marker convert -> OutputBuilder.prepare -> TransactionManager.begin -> VaultExporter.write_staging(handle) -> GeneratedOutputValidator.validate -> mark_staging_validated -> promote。Marker 或 OutputBuilder 失败不得留下 journal/staging；事务现场只覆盖真正的 Vault 写入阶段。
+
+`VaultExporter` 写入前必须验证 handle.run_id 与 lock、handle staging 是 item_dir 的直接 `.staging-<run-id>` 子目录、当前 journal 的 run_id/operation/state/staging_dir 与 handle 完全一致，以及 staging real path 未逃逸。它不得根据裸 staging 路径推断事务身份。
+
+staging 根直接包含 `article.md`、`assets/` 和 `manifest.json`，不得嵌套 `generated/`；promotion 将整个 staging 目录重命名为 generated。canonical 图片统一编码为 PNG，按规范化名称、内容 hash 和原始 index 确定性排序并命名 `image-NNNN.png`。重复引用不重复消费；同名同内容去重；同名异内容必须由 source identity 唯一映射，否则抛 AMBIGUOUS_ASSET_REFERENCE。OutputBuilder 两次处理相同输入必须产生逐 byte 相同的 article/assets/manifest。
+
+`TransactionManager.begin()` 是首次 item root 的唯一创建者。顺序固定为：验证 lock -> 验证 vault/output root -> 验证 item key 匹配 `^[23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8}$` 且是安全 leaf -> 验证 `_items` 及父路径无 symlink/junction/reparse escape -> 创建或安全复用 item root -> 平台支持时 fsync 父目录 -> 原子写 staging_created journal -> 创建 staging -> 返回 handle。item root 创建失败返回 OUTPUT_ROOT_NOT_WRITABLE 或 PATH_OUTSIDE_VAULT；journal 写失败保留安全空 item root并返回 TRANSACTION_JOURNAL_WRITE_FAILED；staging 创建失败保留 journal 作为恢复证据。
+
+### 5.5 Recovery source 可达性（TXN-2）
+
+恢复分为 `inspect_recovery()` 和 `apply_recovery()`。当 inspection 要求 source check 时，orchestrator 通过 `_resolve_recovery_source()` 解析 attachment 和唯一 `SourceSnapshot`。只有 MISSING_PDF_ATTACHMENT、PDF_ATTACHMENT_NOT_ACCESSIBLE 和 PDF_SIGNATURE_INVALID 转换为 `RecoverySourceContext(accessible=False, source=None)`；其他 PipelineError 原样抛出。固定顺序为 inspect -> resolve recovery source -> apply recovery -> recovery 完成 -> 如果后续新转换仍需要 source 且 resolved 为 None，再执行正常解析并返回实际 source 错误。completed-invalid + inaccessible 必须真实进入人工恢复分支，而不是在 recovery 前终止。
+
+## 6. 文献身份与 Zotero URI（DATA-1）
 
 Phase 1 仅支持个人库，因此文献身份简化为：
 
@@ -133,7 +286,7 @@ zotero://select/library/items/<itemKey>
 
 Zotero SQLite 的 `library_id` 只属于 repository 内部查询细节，不写入目录名，不设计 portable mapping，也不作为跨设备主键。
 
-## 7. Vault 目录与文件所有权
+## 7. Vault 目录与文件所有权（DATA-2）
 
 ```text
 <vault>/文献库/
@@ -176,9 +329,9 @@ zotero_item_key: ABCD1234
 
 Phase 1 不创建 `collections/`、Vault 内 locks、Vault 内 logs 或 `.literature-pipeline/catalog.json`。
 
-## 8. Zotero 数据库访问
+## 8. Zotero 数据库访问（DATA-3）
 
-数据库必须使用 SQLite 只读 URI 打开：
+数据库必须先要求绝对路径并用 `Path.resolve(strict=True).as_uri()` 生成百分号编码的 file URI，再追加 `?mode=ro` 打开；不得手工拼接未经编码的 Windows 路径：
 
 ```text
 file:zotero.sqlite?mode=ro
@@ -201,7 +354,7 @@ PRAGMA busy_timeout = 3000;
 
 Zotero 正常打开时，只要只读连接和查询成功就继续，不把 Zotero 正在运行本身视为错误。未知 schema 返回 `UNSUPPORTED_ZOTERO_SCHEMA`。
 
-## 9. Stored PDF 附件规则
+## 9. Stored PDF 附件规则（DATA-4）
 
 `AttachmentResolver` 只考虑所选文献的直接子附件，并只支持 Zotero stored PDF：
 
@@ -216,32 +369,32 @@ Zotero 正常打开时，只要只读连接和查询成功就继续，不把 Zot
 9. 降低标题含 `supplementary`、`supporting information`、`appendix`、`附件`、`补充材料` 的候选优先级。
 10. 仍有多个候选时，按规范化标题和 attachment key 确定性排序，记录选择原因。
 
-Phase 1 不暴露 linked attachment 配置或命令参数。遇到 linked attachment 时返回 `UNSUPPORTED_ATTACHMENT_TYPE`，提示用户将附件存入 Zotero storage 后重试。
+Phase 1 不转换 linked attachment。`list-items.has_convertible_pdf` 只表示是否存在可转换 stored PDF，因此 linked-only item 为 false；`inspect-item` 可以展示 linked PDF，但其 `selected_by_default` 永远为 false。显式指定 linked attachment 时返回 `UNSUPPORTED_ATTACHMENT_TYPE`，提示用户将附件存入 Zotero storage 后重试。
 
 `inspect-item` 必须返回全部 PDF 候选及默认选择：
 
 ```json
 {
   "protocol_version": 1,
-  "result": {
-    "item_key": "ABCD1234",
-    "pdf_candidates": [
-      {
-        "attachment_item_key": "EFGH5678",
-        "title": "Publisher version",
-        "filename": "paper.pdf",
-        "selected_by_default": true,
-        "selection_reason": "preferred_full_text_pdf"
-      },
-      {
-        "attachment_item_key": "IJKL9012",
-        "title": "Accepted manuscript",
-        "filename": "accepted.pdf",
-        "selected_by_default": false,
-        "selection_reason": null
-      }
-    ]
-  }
+  "item_key": "ABCD1234",
+  "pdf_candidates": [
+    {
+      "attachment_item_key": "EFGH5678",
+      "title": "Publisher version",
+      "filename": "paper.pdf",
+      "attachment_kind": "stored",
+      "selected_by_default": true,
+      "selection_reason": "preferred_full_text_pdf"
+    },
+    {
+      "attachment_item_key": "IJKL9012",
+      "title": "Linked manuscript",
+      "filename": "accepted.pdf",
+      "attachment_kind": "linked",
+      "selected_by_default": false,
+      "selection_reason": null
+    }
+  ]
 }
 ```
 
@@ -260,7 +413,9 @@ Phase 1 不暴露 linked attachment 配置或命令参数。遇到 linked attach
 
 绝对 PDF 路径只在当前进程内使用，不写入 frontmatter 或 manifest。
 
-## 10. Manifest
+源 PDF 只能通过 `snapshot_source_pdf()` 生成 `SourceSnapshot(size, mtime_ns, sha256)`。实现执行读取前 stat -> 流式 SHA-256 -> 读取后 stat，比较 size、mtime_ns 和平台可用 file identity；变化时重试一次，仍变化则返回可重试的 PDF_ATTACHMENT_NOT_ACCESSIBLE。该 snapshot 是增量决策、OutputBuilder、ManifestBuilder、frontmatter source hash 和 RecoverySourceContext 的唯一输入；一次 item 流程内后续组件不得重新 stat 或 hash PDF。
+
+## 10. Manifest（OUTPUT-2）
 
 `generated/manifest.json` schema v1：
 
@@ -297,6 +452,7 @@ Phase 1 不暴露 linked attachment 配置或命令参数。遇到 linked attach
     "asset_normalizer_version": 1,
     "frontmatter_schema_version": 1,
     "output_schema_version": 1,
+    "external_image_policy": "allow_with_warning",
     "fingerprint_sha256": "..."
   },
   "outputs": {
@@ -324,7 +480,8 @@ Phase 1 记录 `body_sha256` 和 `asset_count`。`body_sha256` 用于证明 meta
   "markdown_normalizer_version": 1,
   "asset_normalizer_version": 1,
   "frontmatter_schema_version": 1,
-  "output_schema_version": 1
+  "output_schema_version": 1,
+  "external_image_policy": "allow_with_warning"
 }
 ```
 
@@ -349,6 +506,7 @@ Phase 1 明确采用“实际加载模型缓存目录的确定性内容指纹”
   "model_set_key": "...",
   "files": [
     {
+      "root_id": "layout",
       "relative_path": "model.safetensors",
       "size": 123456789,
       "mtime_ns": 1783700000000000000,
@@ -361,7 +519,7 @@ Phase 1 明确采用“实际加载模型缓存目录的确定性内容指纹”
 }
 ```
 
-每次 CLI 启动仍枚举实际需要的模型文件，但只读取路径和低成本文件元数据。文件集合以及每个文件的 `relative_path`、`size`、`mtime_ns` 和可用的 `file_identity` 均与缓存一致时，直接复用已缓存的单文件 hash 和 `aggregate_sha256`，不读取权重内容。新增、删除或元数据变化时，仅重新 SHA-256 新增或变化的文件，复用其余文件 hash，再重算聚合指纹。平台无法提供稳定文件身份时允许使用 `relative_path + size + mtime_ns`；个人单机 Phase 1 不防御能够同时篡改模型内容并伪造全部文件元数据的对手。
+每次 CLI 启动仍枚举实际需要的模型文件，但只读取路径和低成本文件元数据。文件唯一键固定为 `(root_id, relative_path)`，防止多个 artifact root 的同名文件互相覆盖。文件集合以及每个文件的 `root_id`、`relative_path`、`size`、`mtime_ns` 和可用的 `file_identity` 均与缓存一致时，直接复用已缓存的单文件 hash 和 `aggregate_sha256`，不读取权重内容。新增、删除或元数据变化时，仅重新 SHA-256 新增或变化的文件，复用其余文件 hash，再重算聚合指纹。平台无法提供稳定文件身份时允许使用 `root_id + relative_path + size + mtime_ns`；个人单机 Phase 1 不防御能够同时篡改模型内容并伪造全部文件元数据的对手。
 
 缓存失效条件包括：schema 不兼容、JSON 或聚合内容损坏、模型 ID/模型根路径变化、文件集合变化、任一文件元数据变化，或用户显式运行 `doctor --full --rehash-models`。缓存损坏视为 cache miss 并尝试安全重建，不直接信任；重建失败才返回 `CONVERTER_FINGERPRINT_INVALID`。扫描每个需重新哈希的文件时执行“读取前 stat -> 内容 hash -> 读取后 stat”，两次元数据不一致则重试一次，仍变化时失败，防止把下载中或正在替换的模型写入缓存。
 
@@ -369,7 +527,11 @@ Phase 1 明确采用“实际加载模型缓存目录的确定性内容指纹”
 
 `converted_at` 只在真正运行 Marker 并成功提升输出时更新。`metadata_refreshed_at` 只在 metadata-only refresh 成功时更新。
 
-## 11. Frontmatter
+Marker runtime 基线固定为 `marker-pdf==1.10.2`，并把生产代码直接 import 的 `huggingface-hub` 与 `Pillow` 声明为直接依赖。发布前 compatibility probe 必须实际验证 `PdfConverter` 构造参数、`ConfigParser` 使用字段、output_dir、`create_model_dict()` artifact 结构、config 的 `_name_or_path`/`_commit_hash` 和真实文件位置；若 probe 与实现假设不一致，先修订本文档并重新批准，不在 adapter 中猜测。
+
+Marker identity 只能来自实际加载 runtime。fake converter 通过独立 runtime descriptor factory 提供测试 identity，不伪装真实 artifact。流水线只保证自己显式创建的转换 workfiles 位于 `<system-temp>/literature-pipeline/<run-id>/<item-key>/marker/`；第三方模型缓存遵循 Marker/Hugging Face 官方机制，不承诺无法验证的全部临时文件都可重定向。
+
+## 11. Frontmatter（OUTPUT-3）
 
 `generated/article.md` 使用以下稳定的最小 frontmatter schema：
 
@@ -408,14 +570,15 @@ metadata_refreshed_at: "2026-07-10T12:00:00Z"
 - 字段按示例分组和顺序稳定输出。
 - 冒号、引号、换行、中文及其他特殊字符交给 YAML 库转义。
 - DOI 去除无意义首尾空白并保留语义文本，不擅自改写内容。
-- 文件编码固定为 UTF-8，首次转换统一使用 LF 换行。
-- frontmatter 结束分隔符与 Markdown body 之间固定一个空行。
+- 文件编码固定为 UTF-8，输入 CRLF/CR 先规范化为 LF。
+- `serialize_frontmatter()` 的返回值以 `---\n` 结束，末尾恰好一个 LF，不包含 body 分隔空行。
+- article assembler 固定执行 `article_bytes = frontmatter_bytes + b"\n" + body_bytes`；普通 body 前形成 `---\n\n`，空 body 仍保留分隔 LF；body 自己拥有的 leading LF 不得吞掉或折叠。
 
 `metadata.fingerprint` 至少覆盖 title、authors、year、publication、doi、collection keys 和 collection paths 的规范化序列。可选扩展字段 `citekey`、`tags`、`volume`、`issue`、`pages`、`abstract` 和 `url` 不阻塞 Phase 1；一旦写入 frontmatter，也必须纳入 fingerprint。
 
 frontmatter 不保存 Zotero 数据库绝对路径、PDF 绝对路径、Python 环境路径或 Marker 临时目录。
 
-## 12. 严格增量转换规则
+## 12. 严格增量转换规则（OUTPUT-4）
 
 准备返回 skip 前必须执行：
 
@@ -440,7 +603,7 @@ frontmatter 不保存 Zotero 数据库绝对路径、PDF 绝对路径、Python �
 
 Marker package version、模型 identity/缓存内容指纹、conversion options、Markdown normalizer、asset normalizer、frontmatter schema 或 output schema 任一变化都必须完整重转。仅 metadata fingerprint 变化且正文与其他验证均通过时仍执行 metadata-only refresh。
 
-## 13. 本机全局写锁
+## 13. 本机全局写锁（LOCK-1）
 
 锁位于系统应用状态目录，并按规范化 Vault 真实路径的 SHA-256 区分：
 
@@ -508,7 +671,7 @@ literature-pipeline doctor --vault <path> --clear-stale-lock
 
 当前设计不支持两个 Obsidian 窗口、插件与终端或两台设备同时对同一 Vault 写入；第二个本机写任务返回 `WRITE_TASK_ALREADY_RUNNING`。
 
-## 14. 事务日志与崩溃恢复
+## 14. 事务日志与崩溃恢复（TXN-3）
 
 每次修改某篇文献的 `generated/` 时维护：
 
@@ -577,7 +740,7 @@ rollback_failed
 
 写任务获取全局锁后、开始新事务前按 journal 和实际目录共同判断：
 
-- `staging_created`：删除未验证 staging 和 journal；旧 generated 如存在则保留，然后重新转换。
+- `staging_created`：若 staging 存在，验证它是 journal 唯一登记且 containment 安全的目录后删除未验证 staging，旧 generated 保留，再安全保留/归档 journal evidence；若 staging 不存在且 generated/backup 未发生变化，把失败 journal 原子重命名为 recovery evidence 后允许重新开始。不得无证据地把“journal 有、staging 无”当成无事务。
 - `staging_validated`：保留旧 generated；删除 staging 和 journal，然后重新转换。首次转换也不自动提升崩溃前的 staging。
 - `backup_move_pending`：generated 存在且 backup 不存在表示移动尚未发生，保留 generated 并清理 staging/journal；generated 不存在且 backup 存在表示移动已发生，执行 `backup -> generated` 后清理并重转；generated 与 backup 同时存在则返回 `TRANSACTION_STATE_MISMATCH`。
 - `backup_moved`：预期 generated 不存在、backup 和 staging 存在；优先 `backup -> generated`，删除 staging 和 journal，再重新转换。任何其他组合返回状态不匹配。
@@ -594,9 +757,9 @@ rollback_failed
 
 恢复原则是：能恢复旧 generated 时优先恢复旧结果并重新转换，而不是继续未完成的新 promotion。恢复策略只解决单机进程中断，不推断网络同步冲突或远程设备状态。
 
-## 15. 完整转换事务
+## 15. 完整转换事务（TXN-4）
 
-共同步骤：获取全局写锁并执行恢复检查；Marker 输出到临时工作目录；规范化 Markdown、图片和 frontmatter；创建带 `had_previous_generated` 的 journal；写入并验证 staging。
+共同步骤：获取全局写锁并执行两阶段恢复检查；解析 attachment 并生成唯一 SourceSnapshot；获取 converter identity；Marker 输出到受控系统 workdir；OutputBuilder 在内存中规范化 Markdown、图片、frontmatter 并生成 PreparedOutput；只有准备写 Vault 时才调用 TransactionManager.begin 创建带 `had_previous_generated` 的 journal/handle；VaultExporter 使用完整 handle 写 staging；GeneratedOutputValidator 验证后标记 staging_validated。Marker 或 OutputBuilder 失败不创建 item root、journal 或 staging。
 
 首次转换（`had_previous_generated=false`）：
 
@@ -619,13 +782,13 @@ rollback_failed
 
 该机制提供事务式、可恢复的目录更新，但不宣称所有文件系统上完全原子。旧成功输出在 Marker 或 staging 失败时保持不变，`notes.md` 和 `derived/` 不参与替换。
 
-## 16. Metadata-only refresh 事务
+## 16. Metadata-only refresh 事务（TXN-5）
 
 1. 获取全局写锁并完成恢复检查。
 2. 读取并验证现有 `generated/`。
 3. 如果不存在有效 `generated/`：显式 `refresh-metadata` 返回 `GENERATED_OUTPUT_NOT_FOUND`；由 `ConversionOrchestrator` 自动决策时改为 full conversion。
-4. 创建 metadata staging，解析现有 article 的 frontmatter 边界，原样读取 YAML 结束分隔符之后的 Markdown body bytes，并复制 assets。
-5. 只使用 YAML 库重建 frontmatter；不重新格式化 Marker 正文、不修改正文尾部换行，frontmatter 与 body 之间固定一个空行。
+4. 在内存中准备 metadata PreparedOutput，解析现有 article 的 frontmatter 边界，原样读取 YAML 结束分隔符之后的 Markdown body bytes，并复制 assets；准备完成后才 begin transaction 和创建 staging。
+5. 只使用 YAML 库重建 frontmatter；不重新格式化 Marker 正文、不修改正文尾部换行，并遵循 OUTPUT-3 的精确 LF/assembler 契约。
 6. 重新计算 body SHA-256，并要求 refresh 前后 `body_sha256` 完全一致；不一致返回 `METADATA_REFRESH_BODY_CHANGED`。
 7. 更新 manifest 的 metadata、collection 信息、`article_sha256`、`body_sha256` 和 `metadata_refreshed_at`，保持 `converted_at` 不变。
 8. frontmatter 无法可靠解析时返回 `FRONTMATTER_PARSE_FAILED`；自动决策可转为 full conversion，显式 refresh 不静默重转。
@@ -634,7 +797,7 @@ rollback_failed
 11. 不运行 Marker，不修改 `notes.md` 或 `derived/`。
 12. 释放全局锁。
 
-## 17. CLI 契约
+## 17. CLI 契约（PROTO-3）
 
 查询命令输出一个 JSON 对象：
 
@@ -642,7 +805,7 @@ rollback_failed
 literature-pipeline list-items
   [--query <text>]
   [--collection-key <key>]
-  [--has-pdf true|false]
+  [--has-convertible-pdf]
   [--limit 50]
   [--cursor <cursor>]
 
@@ -676,6 +839,7 @@ literature-pipeline clean-temp --vault <path>
 
 ```json
 {
+  "schema_version": 1,
   "items": [
     {"item_key": "ABCD1234", "attachment_key": "EFGH5678"},
     {"item_key": "IJKL9012"}
@@ -699,9 +863,9 @@ Phase 1 不提供 group library、linked attachment、catalog、capabilities 或
 
 下一页条件必须与 SQL 排序严格一致：`dateModified < cursor.date_modified`，或时间相等且 `item_key > cursor.item_key`。cursor 版本、编码或字段无效时返回 `INVALID_CURSOR`。分页期间 Zotero 数据变化允许影响新修改条目的页位置，但稳定 tie-breaker 不得因相同 `dateModified` 产生明显重复或遗漏。
 
-## 18. JSON 与 JSON Lines 协议
+## 18. JSON 与 JSON Lines 协议（PROTO-4）
 
-查询命令在 stdout 输出一个带 `protocol_version` 的 JSON 对象。长任务 stdout 每行只能输出一个 JSONL 协议事件；stderr 承载人类可读日志和 Marker 第三方输出。
+查询命令在 stdout 输出一个带 `protocol_version` 的 JSON 对象，不增加 `result` wrapper：ListItemsResponse 顶层为 `protocol_version/items/next_cursor`，InspectItemResponse 顶层为 `protocol_version/item_key/pdf_candidates`，DoctorResponse 顶层为 `protocol_version/ok/checks`。Doctor 某项检查不通过写入 checks 并设置 ok=false，不增加 `DoctorResponse.error`；查询无法执行时输出 `protocol_version/error` 的 QueryErrorResponse。长任务 stdout 每行只能输出一个 JSONL 协议事件；stderr 承载人类可读日志和 Marker 第三方输出。
 
 Phase 1 事件：
 
@@ -748,11 +912,11 @@ Marker 转换失败、staging 验证失败、manifest 无法提交、promotion/r
 
 每个已开始 item 在 CLI 正常运行期间只产生一个 `item_succeeded`、`item_skipped` 或 `item_failed`。命令初始化、锁获取、锁释放所有权失败或事务恢复等无法归属单篇文献的失败使用 `run_failed`。
 
-`run_completed.summary` 使用五个互斥计数：`succeeded` 表示转换成功且无 warning，`succeeded_with_warnings` 表示转换成功且有 warning，`skipped` 表示跳过且无 warning，`skipped_with_warnings` 表示跳过且有 warning，`failed` 表示失败。五项相加必须等于 `total`，同一 item 只能进入一项。插件用 item 事件中的 `warnings` 展示具体警告，不从 summary 反推警告内容。
+普通 item 长任务的 run_completed 固定 `result_kind="item_summary"`，summary 使用五个互斥计数：`succeeded` 表示转换成功且无 warning，`succeeded_with_warnings` 表示转换成功且有 warning，`skipped` 表示跳过且无 warning，`skipped_with_warnings` 表示跳过且有 warning，`failed` 表示失败。五项相加必须等于 `total`，同一 item 只能进入一项，并且 item summary 禁止 details。`clean-temp` 固定 `result_kind="clean_temp_summary"`，使用 deleted/skipped_active/skipped_uncertain/failed 四类计数并要求 details。插件用 item 事件中的 `warnings` 展示具体警告，不从 summary 反推警告内容。
 
 CLI 进程异常退出或被强制终止时，插件依据退出码和最后有效 sequence 结束 UI 的 running 状态，并提示运行 `doctor` 或 `verify`；不得伪造 CLI 已输出的 JSONL 终态。
 
-## 19. 运行、配置与日志
+## 19. 运行、配置与日志（OPS-1）
 
 插件配置：
 
@@ -778,7 +942,7 @@ Linux：~/.local/state/literature-pipeline/logs
 
 日志必须轮换并限制保留时间，支持路径脱敏。只有用户显式导出时才生成诊断包。
 
-## 20. Doctor 与 Verify
+## 20. Doctor 与 Verify（OPS-2）
 
 基础模式：
 
@@ -845,19 +1009,21 @@ literature-pipeline doctor --vault <path> --full --allow-model-download
 
 `verify --repair` 禁止：把当前 article/body hash 直接写入 manifest 以认证未知正文，修改 `notes.md` 或 `derived/`，猜测多个 backup 中哪个正确，绕过损坏 journal，删除 `rollback_failed` 现场，在源 PDF 不可访问时认证当前 generated，自动选择来源不明的 PDF，允许路径逃逸 Vault，或修复 Zotero SQLite。无法确定时只报告，不修改。
 
-Phase 1 规范化输出目标是标准 Markdown 图片语法 `![alt](assets/image.png)`，并兼容读取 HTML `<img src="assets/image.png">`。如果 Marker 产生 Obsidian embed `![[assets/image.png]]`，规范化阶段将其转换为标准 Markdown，不把 embed 作为 canonical 输出。
+Phase 1 规范化输出目标是标准 Markdown 图片语法 `![alt](assets/image.png)`，并兼容读取 HTML `<img src="assets/image.png">`。如果 Marker 产生 Obsidian embed `![[assets/image.png]]`，规范化阶段将其转换为标准 Markdown，不把 embed 作为 canonical 输出。`ExternalImagePolicy` 由 Settings 在 composition root 映射并注入 normalizer：ALLOW_WITH_WARNING 保留 HTTP/HTTPS 并产生 `EXTERNAL_ASSET_REFERENCE`，REJECT 对 HTTP/HTTPS 抛 MARKER_OUTPUT_INVALID；策略值必须进入 config hash 和完整 converter fingerprint。
 
-引用解析使用 Markdown AST/parser，并对 HTML 节点使用 HTML parser；禁止用简单正则扫描全文。code block 内的伪图片语法不参与验证。路径先做 percent-decoding，将 Windows 反斜杠规范化为 `/`，移除 fragment；query 仅允许外部 HTTP/HTTPS URL，本地 asset 带 query 时视为不安全引用。
+引用解析使用 Markdown AST/parser，并对 HTML 节点使用 HTML parser；禁止用简单正则扫描全文。code block 内的伪图片语法不参与验证。路径先做一次 percent-decoding，将 Windows 反斜杠规范化为 `/`；query-bearing 本地路径必须在移除 query/fragment 前判定为危险。
+
+转换阶段的 normalizer 对 `../x.png`、drive/绝对路径、`file://` 和含 query 的本地 asset 立即抛 `PipelineError(MARKER_OUTPUT_INVALID)`，固定 message 为 `Markdown contains an unsafe local asset reference.`，suggestion 为 `Remove absolute, file://, query-bearing, or escaping asset references.`。`NormalizedMarkdown` 不包含 `unsafe_asset_references` 或任何“危险但继续转换”的字段。
 
 本地 asset 引用验证规则：
 
 1. 引用必须是本地相对路径，并在 real path 解析后位于当前 `generated/assets/`。
 2. 拒绝 `../`、绝对路径、`file://`、staging 路径和任何 Vault 外路径。
 3. 被引用目标必须存在且是普通可读文件。
-4. HTTP/HTTPS 图片允许存在，但不作为本地 asset 验证；记录 warning。
+4. HTTP/HTTPS 图片按 ExternalImagePolicy 处理；allow 时不作为本地 asset 验证并记录 warning，reject 时转换失败。
 5. 未被引用的 orphan assets 记录 warning，不阻塞转换。
 
-验证结果包含：
+GeneratedOutputValidator 的 verify/report-only 只读结果可以包含：
 
 ```json
 {
@@ -868,9 +1034,11 @@ Phase 1 规范化输出目标是标准 Markdown 图片语法 `![alt](assets/imag
 }
 ```
 
-`missing_assets` 和 `unsafe_asset_references` 阻塞 staging promotion；`external_asset_references` 和 `orphan_assets` 只产生 warning。Phase 1 允许 HTTP/HTTPS 外部图片，但必须明确提示它们不受本地完整性保证。
+`missing_assets` 和 `unsafe_asset_references` 阻塞 staging promotion；`unsafe_asset_references` 只属于 GeneratedOutputValidator 对已有文件的 verify/report-only 诊断，不用于转换阶段放行。`external_asset_references` 在 allow policy 下产生 warning，`orphan_assets` 产生 warning；两者必须进入 item terminal。
 
-`clean-temp` 在成功获取全局写锁后，只能清理：无有效 journal 关联的旧 Marker 工作目录、generated 已验证有效时 `completed` 事务遗留且与 journal 唯一匹配的 staging/backup/tmp，以及超过保留时间且不属于活动任务的临时目录。`completed` 对应 generated 无效时，journal、诊断 journal、staging、backup 和 tmp 全部只报告不删除。残留 write lock 只能由 `doctor --clear-stale-lock` 清理。
+系统临时目录 owner kind 固定为 `marker_workdir` 和 `diagnostic_workdir`。两类 run root 都原子写 `.owner.json`，字段为 schema_version、run_id、pid、process_started_at、created_at、kind；marker kind 必须关联 lock identity并允许安全 item marker 子目录，diagnostic kind 的 lock identity 为 None且不创建 item marker 子目录。Cleaner 对两类 owner 使用相同的 schema、process identity、real containment、最小年龄和删除前后双读校验，并汇总到同一 CleanTempSummary。
+
+`clean-temp` 在成功获取全局写锁后，只能清理：无有效 journal 关联且 owner 已验证的旧 Marker/diagnostic 工作目录、generated 已验证有效时 `completed` 事务遗留且与 journal 唯一匹配的 staging/backup/tmp，以及超过保留时间且不属于活动任务的临时目录。`completed` 对应 generated 无效时，journal、诊断 journal、staging、backup 和 tmp 全部只报告不删除。残留 write lock 只能由 `doctor --clear-stale-lock` 清理。
 
 `clean-temp` 永远不得删除 `generated/`、`derived/`、`notes.md`、有效 journal 引用的 staging/backup、当前 PID 对应目录、`rollback_failed` 现场或无法判断归属的目录。无法判断时只报告，不删除。它是 JSONL 长任务，终态必须使用标准 `run_completed` 事件，不得输出裸 summary：
 
@@ -881,6 +1049,7 @@ Phase 1 规范化输出目标是标准 Markdown 图片语法 `![alt](assets/imag
   "sequence": 8,
   "event": "run_completed",
   "timestamp": "2026-07-10T11:00:00Z",
+  "result_kind": "clean_temp_summary",
   "summary": {
     "deleted_count": 3,
     "skipped_active_count": 1,
@@ -898,7 +1067,7 @@ Phase 1 规范化输出目标是标准 Markdown 图片语法 `![alt](assets/imag
 
 详情过大时可截断 JSONL 中的数组并保留计数，完整列表写入本机日志。
 
-## 21. 核心错误码
+## 21. 核心错误码（PROTO-5）
 
 ```text
 ZOTERO_DB_NOT_FOUND
@@ -913,6 +1082,7 @@ MARKER_NOT_AVAILABLE
 MARKER_MODEL_LOAD_FAILED
 MARKER_CONVERSION_FAILED
 MARKER_OUTPUT_INVALID
+AMBIGUOUS_ASSET_REFERENCE
 VAULT_NOT_ACCESSIBLE
 OUTPUT_ROOT_NOT_WRITABLE
 PATH_OUTSIDE_VAULT
@@ -944,10 +1114,12 @@ PROCESS_IDENTITY_UNAVAILABLE
 INVALID_CURSOR
 ARTICLE_HASH_MISMATCH
 BODY_HASH_MISMATCH
+ATTACHMENT_IDENTITY_CHANGED
 SOURCE_UNAVAILABLE_FOR_REPAIR
 COMPLETED_OUTPUT_INVALID
 CONVERTER_FINGERPRINT_INVALID
 MODEL_IDENTITY_UNAVAILABLE
+INTERNAL_ERROR
 ```
 
 每个错误包含稳定 code、可读 message、suggestion 和 retryable。单篇失败使用 `item_failed`，命令级失败使用 `run_failed`。
@@ -965,7 +1137,7 @@ PDF_METADATA_MISMATCH
 LOCK_ALREADY_MISSING
 ```
 
-## 22. Phase 1 测试矩阵
+## 22. Phase 1 测试矩阵（TEST-1）
 
 ### Frontmatter 与 metadata fingerprint
 
@@ -973,6 +1145,7 @@ LOCK_ALREADY_MISSING
 - 缺失 DOI、零/一/多作者均按 schema 序列化。
 - 中文、引号、冒号和换行等特殊字符不会破坏 YAML。
 - 条件字段缺失时统一省略，字段顺序、UTF-8 和 LF 稳定。
+- serializer 末尾恰好一个 LF，assembler 只增加一个分隔 LF；覆盖 Windows CRLF、空 body 和 body-owned leading LF。
 - metadata refresh 后 frontmatter 与 Zotero 一致。
 
 ### Zotero 与附件
@@ -991,7 +1164,10 @@ LOCK_ALREADY_MISSING
 
 - 首次转换成功，单项和顺序批量均可运行。
 - Marker 失败不覆盖旧结果；批量单项失败后继续。
+- Marker 或 OutputBuilder 失败不创建 transaction journal/staging；准备写 Vault 时才 begin。
 - `--force` 始终重转；批量内 Marker 模型复用。
+- 所有 convert_one 调用显式传入 item workdir；不同 item 目录隔离。
+- Marker 1.10.2 compatibility probe 覆盖 PdfConverter 参数、ConfigParser 字段、artifact identity、output_dir 和实际文件位置。
 
 ### Manifest 与增量判断
 
@@ -1013,6 +1189,8 @@ LOCK_ALREADY_MISSING
 ### 事务与恢复
 
 - 首次转换无 generated、不创建 backup，并能完成 promotion。
+- 首次导入由 TransactionManager 安全创建 item root；非法 item key、`_items` symlink/reparse escape、mkdir/journal/staging 失败及空 root 重用均有测试。
+- VaultExporter 只接受完整 TransactionHandle；run_id、operation、journal、item、staging replacement 和 lock mismatch 均被拒绝。
 - 首次转换在 promotion 前或后崩溃时按 `had_previous_generated=false` 恢复。
 - 已有结果重转创建 backup，新 generated 验证失败时恢复旧结果。
 - 分别模拟 `staging_created`、`staging_validated`、`backup_move_pending`、`backup_moved`、`promotion_pending`、`promoted`、`backup_cleanup_pending`、`completed`、`rollback_pending`、`rollback_completed` 和 `rollback_failed`。
@@ -1024,6 +1202,7 @@ LOCK_ALREADY_MISSING
 - `completed` journal 对应 generated 有效时才清理 journal 和匹配残留。
 - `completed` journal 对应 article hash 不一致或 asset 缺失时，不更新 manifest hash，不删除 journal 或恢复证据。
 - `completed` output 无效且源 PDF 可访问、状态可安全判断时完整重转；源不可访问、存在 backup 或状态不确定时保守返回人工恢复。
+- RecoverySourceContext accessible/source 非法组合被模型拒绝；missing、unreadable、signature invalid 真实生成 inaccessible context，unrelated error 不被吞掉，recovery 优先于后续 source 错误。
 
 ### 锁
 
@@ -1058,8 +1237,8 @@ LOCK_ALREADY_MISSING
 ### Markdown 与路径
 
 - YAML 可解析，安全的相对图片引用存在并位于 `generated/assets/`。
-- 缺失资源和 `../`、绝对路径、`file://`、staging/Vault 外引用阻塞 promotion。
-- HTTP/HTTPS 引用和 orphan asset 只产生 warning 并进入结构化结果。
+- `../`、drive/绝对路径、`file://` 和 query-bearing 本地引用在 normalizer 转换阶段立即抛 MARKER_OUTPUT_INVALID，不返回可继续的 NormalizedMarkdown。
+- HTTP/HTTPS 在 allow policy 下产生 warning，在 reject policy 下失败；orphan asset 产生 warning并进入结构化结果。
 - 标准 Markdown、HTML `<img>`、路径空格和 percent-encoding 能由 AST/HTML parser 正确识别。
 - code block 中的伪图片语法不被误判；Obsidian embed 被规范化为标准 Markdown。
 - 不含临时目录、Python 工作目录或绝对 PDF 路径。
@@ -1071,6 +1250,9 @@ LOCK_ALREADY_MISSING
 
 - 查询命令输出单个合法 JSON。
 - 长任务 stdout 每行都是合法 JSONL，stderr 不污染 stdout。
+- ProtocolOutput 在 Windows/POSIX 均固定 UTF-8 + LF；query document 和每个 event 末尾恰好一个 LF且无 CRLF。
+- `run_cli()` 与 console/module subprocess 对缺参、未知参数、非法整数、损坏 request file、PipelineError 和 unexpected exception 输出等价 payload。
+- TaskProtocolSession 覆盖 double start、item 无 start、double item/run terminal、terminal 后事件和 `run_started(1) -> item_started(2) -> run_failed(3)`；查询错误不创建 task event，INTERNAL_ERROR 只输出一次。
 - `run_failed` 和 `item_failed` 语义明确。
 - 每个已开始 item 只有一个 CLI 终态，批量汇总准确。
 - `item_succeeded` 和 `item_skipped` 始终含 warnings 数组，无 warning 时为空数组；warning 不把已提交 generated 标记为失败。
@@ -1078,6 +1260,7 @@ LOCK_ALREADY_MISSING
 - notes 初始化、backup 清理、日志、外部图片、orphan asset 和 PDF metadata mismatch 的 warning 正确产生。
 - `succeeded`、`succeeded_with_warnings`、`skipped`、`skipped_with_warnings` 和 `failed` 为互斥计数且总和等于 total，并与 item 事件一致。
 - 进程异常退出后插件 UI 不会永久停留在 running。
+- 插件完整流验证拒绝 run_id 变化、sequence 重复/跳号、首条非 run_started、item lifecycle 冲突、active item 完成和 terminal 后事件。
 
 ### Doctor 与 clean-temp
 
@@ -1127,7 +1310,7 @@ LOCK_ALREADY_MISSING
 
 未来 enrichment 流程只能读取 `generated/article.md` 和 `generated/manifest.json`，只能写入 `derived/`，不得改写 `generated/` 或 `notes.md`。用户可以在 `notes.md` 中链接 generated 和 derived 内容。
 
-## 25. 最终一致性检查
+## 25. 最终一致性检查（TEST-2）
 
 - [x] 项目明确定位为单用户、单设备、个人 Zotero Library 和单个 Vault。
 - [x] canonical 路径只使用 item key，local library ID 不参与目录身份。
@@ -1172,5 +1355,40 @@ LOCK_ALREADY_MISSING
 - [x] 正常锁释放验证 `run_id`、PID 和进程启动时间，非 owner 无法删除锁。
 - [x] `item_succeeded` 与 `item_skipped` 都包含 warnings，五类互斥 summary 计数语义明确。
 - [x] `completed` journal 对应 generated 无效时不清理 journal、manifest hash 或恢复证据。
-- [x] 第六轮最终补丁未引入群组库、portable identity、多设备锁、catalog、collection index、capability registry 或分布式事务；后续转入 Phase 1 代码实现，不再迭代总体架构。
-****
+- [x] 五轮 development review 的架构、协议、接口、状态所有权和可执行测试语义已合并；Task 0 冻结并重新批准 protocol v1 前仍保持有条件批准。
+
+## 26. Requirement ID 索引
+
+| 标识 | 规范主题 | 主要章节 |
+| --- | --- | --- |
+| `SCOPE-1` | 单用户、单设备、个人库定位 | 1 |
+| `SCOPE-2` | Phase 1 功能范围 | 2 |
+| `SCOPE-3` | 非目标和延后能力 | 3、23、24 |
+| `ARCH-1` | 核心架构决策 | 4 |
+| `ARCH-2` | 组件边界和依赖方向 | 5 |
+| `ARCH-3` | 跨模块规范接口和结果模型 | 5.1 |
+| `DATA-1` | item identity 与 Zotero URI | 6 |
+| `DATA-2` | Vault 文件布局和所有权 | 7 |
+| `DATA-3` | Zotero SQLite 只读访问 | 8 |
+| `DATA-4` | stored/linked PDF 候选和 SourceSnapshot | 9 |
+| `OUTPUT-1` | 输出组件与事务职责边界 | 5.4 |
+| `OUTPUT-2` | Manifest 与 converter fingerprint | 10 |
+| `OUTPUT-3` | frontmatter 和 LF byte contract | 11 |
+| `OUTPUT-4` | 严格增量决策与 generated 验证 | 12 |
+| `LOCK-1` | 本机写锁、身份和 stale cleanup | 13 |
+| `TXN-1` | TransactionHandle、item root 与 staging | 5.4 |
+| `TXN-2` | recovery source accessibility | 5.5 |
+| `TXN-3` | journal 状态与完整恢复矩阵 | 14 |
+| `TXN-4` | full conversion 事务 | 15 |
+| `TXN-5` | metadata-only 事务 | 16 |
+| `PROTO-1` | ProtocolOutput、RunContext、TaskProtocolSession、run_cli | 5.2 |
+| `PROTO-2` | 插件完整 JSONL 流状态机 | 5.3 |
+| `PROTO-3` | CLI 命令和参数 | 17 |
+| `PROTO-4` | 查询 JSON 与长任务 JSONL schema | 18 |
+| `PROTO-5` | ErrorProblem、WarningProblem 和稳定错误码 | 21 |
+| `OPS-1` | 配置、日志和进程启动 | 19 |
+| `OPS-2` | Doctor、Verify、clean-temp 与 temp owner | 20 |
+| `TEST-1` | Phase 1 自动测试矩阵 | 22 |
+| `TEST-2` | 设计一致性与批准门 | 25 |
+
+Task 0 必须把 `docs/protocol-v1-examples/` 中的查询、item task、clean-temp 和 unexpected task failure 示例与 PROTO-1 至 PROTO-5 逐字段对齐，并留下 protocol v1 重新批准记录。完成前不得把本文档状态改为“已批准进入 Phase 1 实现”。
