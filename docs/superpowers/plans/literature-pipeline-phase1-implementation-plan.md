@@ -1126,7 +1126,7 @@ git commit -m "feat: read personal Zotero library"
 - Create: `src/literature_pipeline/zotero/attachments.py`
 - Create: `tests/unit/zotero/test_attachments.py`
 
-- [ ] **Step 1: 写路径安全和候选选择失败测试**
+- [x] **Step 1: 写路径安全和候选选择失败测试**
 
 ```python
 from pathlib import Path
@@ -1215,13 +1215,13 @@ def test_rejects_non_pdf_magic(tmp_path: Path) -> None:
     assert exc_info.value.problem.code == ErrorCode.PDF_SIGNATURE_INVALID
 ```
 
-- [ ] **Step 2: 运行测试并确认失败**
+- [x] **Step 2: 运行测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/zotero/test_attachments.py -v`
 
 Expected: FAIL，缺少候选发现和内容确认接口。
 
-- [ ] **Step 3: 实现 stored path 和 magic bytes 校验**
+- [x] **Step 3: 实现 stored path 和 magic bytes 校验**
 
 ```python
 from collections.abc import Iterable
@@ -1287,13 +1287,13 @@ def validate_selected_candidate(storage_root: Path, selected: AttachmentCandidat
 
 正式函数从 `collections.abc` 导入 `Iterable`，并在公开边界捕获 `OSError`、`RuntimeError` 和平台路径解析错误，统一转换为 `PipelineError(PDF_ATTACHMENT_NOT_ACCESSIBLE | INVALID_STORED_ATTACHMENT_PATH | ATTACHMENT_PATH_ESCAPE)`；不得把 filesystem 原生异常泄漏给 orchestrator。
 
-- [ ] **Step 4: 运行 AttachmentResolver 测试**
+- [x] **Step 4: 运行 AttachmentResolver 测试**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/zotero/test_attachments.py -v`
 
 Expected: 所有参数化用例通过。
 
-- [ ] **Step 5: 提交附件解析器**
+- [x] **Step 5: 提交附件解析器**
 
 ```powershell
 git add src/literature_pipeline/zotero/attachments.py tests/unit/zotero/test_attachments.py

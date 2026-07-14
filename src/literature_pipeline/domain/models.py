@@ -1,15 +1,21 @@
+from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import Field, StringConstraints, field_validator
 
-
-class StrictModel(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-
+from literature_pipeline.domain.base import StrictModel as StrictModel
+from literature_pipeline.domain.errors import WarningProblem
 
 ZoteroKey = Annotated[
     str,
     StringConstraints(pattern=r"^[23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8}$"),
+]
+
+SelectionReason = Literal[
+    "preferred_full_text_pdf",
+    "only_stored_pdf",
+    "deterministic_pdf_ranking",
+    "explicit_attachment_override",
 ]
 
 
@@ -28,6 +34,28 @@ class AttachmentCandidate(StrictModel):
     attachment_kind: Literal["stored", "linked"]
     is_primary_full_text: bool
     accessible: bool
+
+
+class SourceFileIdentity(StrictModel):
+    """Identity captured from the same open handle used to validate PDF magic."""
+
+    device: int
+    inode: int
+    size: Annotated[int, Field(ge=0)]
+    mtime_ns: Annotated[int, Field(ge=0)]
+
+
+class SelectedAttachment(AttachmentCandidate):
+    """A validated path whose identity must be rechecked by source snapshotting."""
+
+    source_path: Path
+    source_identity: SourceFileIdentity
+    selection_reason: SelectionReason
+
+
+class ResolvedAttachment(StrictModel):
+    attachment: SelectedAttachment
+    warnings: tuple[WarningProblem, ...]
 
 
 class ItemMetadata(StrictModel):

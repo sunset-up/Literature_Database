@@ -1,6 +1,6 @@
 from enum import StrEnum
 
-from literature_pipeline.domain.models import StrictModel
+from literature_pipeline.domain.base import StrictModel
 
 
 class ErrorCode(StrEnum):
