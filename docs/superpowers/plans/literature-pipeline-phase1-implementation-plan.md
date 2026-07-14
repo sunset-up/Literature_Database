@@ -551,7 +551,7 @@ git commit -m "build: scaffold literature pipeline package"
 - Create: `tests/unit/protocol/test_writer.py`
 - Create: `tests/unit/domain/test_contracts.py`
 
-- [ ] **Step 1: 写协议失败测试**
+- [x] **Step 1: 写协议失败测试**
 
 ```python
 import json
@@ -615,13 +615,13 @@ def test_item_summary_rejects_counts_that_do_not_equal_total() -> None:
         )
 ```
 
-- [ ] **Step 2: 运行协议测试并确认失败**
+- [x] **Step 2: 运行协议测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/protocol/test_output.py tests/unit/protocol/test_writer.py -v`
 
 Expected: FAIL，缺少 `literature_pipeline.protocol.output` 和 `literature_pipeline.protocol.writer`。
 
-- [ ] **Step 3: 实现严格事件模型和 Writer**
+- [x] **Step 3: 实现严格事件模型和 Writer**
 
 先创建 `domain/contracts.py`，把跨 Task 共享的类型一次落地，确保 Task 2 结束时可独立运行 mypy：
 
@@ -895,7 +895,7 @@ def from_stdout_fd(cls) -> "ProtocolOutput":
     return cls(stream=protocol_stream)
 ```
 
-- [ ] **Step 4: 验证协议和静态类型**
+- [x] **Step 4: 验证协议和静态类型**
 
 Run:
 
@@ -908,7 +908,7 @@ conda run -n literature_database mypy src/literature_pipeline/domain src/literat
 
 Expected: tests passed；Windows 与 POSIX 的查询 JSON/JSONL 都只使用 LF，每个 document/event 恰好一个末尾 LF且不出现 `\r\n`；stdout 中每行可独立 `json.loads()`；静态检查 exit code 0。
 
-- [ ] **Step 5: 提交领域契约**
+- [x] **Step 5: 提交领域契约**
 
 ```powershell
 git add src/literature_pipeline/domain src/literature_pipeline/protocol tests/unit/domain tests/unit/protocol
