@@ -5,12 +5,20 @@ from literature_pipeline.domain.errors import (
     WarningCode,
     WarningProblem,
 )
-from literature_pipeline.domain.models import SourceSnapshot, StrictModel, ZoteroKey
+from literature_pipeline.domain.models import (
+    AttachmentCandidate,
+    ItemMetadata,
+    SourceSnapshot,
+    StrictModel,
+    ZoteroKey,
+)
 from literature_pipeline.domain.warnings import merge_warnings
 
 __all__ = [
+    "AttachmentCandidate",
     "ErrorCode",
     "ErrorProblem",
+    "ItemMetadata",
     "PipelineError",
     "SourceSnapshot",
     "StrictModel",

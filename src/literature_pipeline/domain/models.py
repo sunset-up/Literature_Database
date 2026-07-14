@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
@@ -11,6 +11,34 @@ ZoteroKey = Annotated[
     str,
     StringConstraints(pattern=r"^[23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8}$"),
 ]
+
+
+class AttachmentCandidate(StrictModel):
+    """Zotero attachment metadata; accessible only means usable path metadata exists.
+
+    Filesystem existence, real-path containment, and readability are deliberately
+    validated later by the attachment resolver.
+    """
+
+    parent_item_key: ZoteroKey
+    attachment_key: ZoteroKey
+    title: str | None
+    content_type: str | None
+    stored_filename: str | None
+    attachment_kind: Literal["stored", "linked"]
+    is_primary_full_text: bool
+    accessible: bool
+
+
+class ItemMetadata(StrictModel):
+    item_key: ZoteroKey
+    title: str
+    authors: tuple[str, ...]
+    year: str | None
+    publication: str | None
+    doi: str | None
+    collection_keys: tuple[ZoteroKey, ...]
+    collection_paths: tuple[str, ...]
 
 
 class SourceSnapshot(StrictModel):

@@ -926,7 +926,7 @@ git commit -m "feat: define domain and JSONL contracts"
 - Create: `tests/fixtures/zotero/build_fixture.py`
 - Create: `tests/integration/zotero/test_repository.py`
 
-- [ ] **Step 1: 创建最小 Zotero SQLite fixture builder**
+- [x] **Step 1: 创建最小 Zotero SQLite fixture builder**
 
 `build_fixture.py` 使用 `sqlite3` 建立 `items`、`itemTypes`、`fields`、`itemData`、`itemDataValues`、`creators`、`itemCreators`、`creatorTypes`、`itemAttachments`、`collections`、`collectionItems` 表，并插入：两个相同 `dateModified` 的普通文献、带“Full Text”标题和主全文标记的 stored PDF、带“Supplementary”标题的 stored PDF、一个 linked PDF 和两级 collection。fixture builder 只在测试临时目录运行，不提交二进制数据库。
 
@@ -988,7 +988,7 @@ def build_zotero_db(path: Path) -> Path:
     return path
 ```
 
-- [ ] **Step 2: 写只读与分页失败测试**
+- [x] **Step 2: 写只读与分页失败测试**
 
 ```python
 import sqlite3
@@ -1014,13 +1014,13 @@ def test_keyset_cursor_orders_equal_timestamps_by_item_key(tmp_path) -> None:
     assert [first.items[0].item_key, second.items[0].item_key] == ["ABCD2345", "EFGH6789"]
 ```
 
-- [ ] **Step 3: 运行测试并确认失败**
+- [x] **Step 3: 运行测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/integration/zotero/test_repository.py -v`
 
 Expected: FAIL，缺少 repository 模块。
 
-- [ ] **Step 4: 实现只读连接、schema 检查和 keyset cursor**
+- [x] **Step 4: 实现只读连接、schema 检查和 keyset cursor**
 
 `schema.py` 集中保存必需表名、字段名和 SQL；`repository.py` 使用：
 
@@ -1103,7 +1103,7 @@ ORDER BY i.dateModified DESC, i.key ASC
 LIMIT :limit_plus_one
 ```
 
-- [ ] **Step 5: 增加 schema、cursor、特殊路径和查询限制测试并运行**
+- [x] **Step 5: 增加 schema、cursor、特殊路径和查询限制测试并运行**
 
 非法 cursor 测试捕获 `PipelineError` 并断言 `ErrorCode.INVALID_CURSOR`。URI builder 分别使用 `PureWindowsPath`/`PurePosixPath` 覆盖中文、空格、`#`、`?`、`%`、Windows drive；实际临时数据库再次验证 `mode=ro` 和 `PRAGMA query_only=1`。`limit` 仅允许 1..200，越界转换为 `INVALID_REQUEST`；schema 缺失和 SQLite OperationalError 分别映射稳定 `PipelineError`。
 
@@ -1111,7 +1111,7 @@ Run: `conda run -n literature_database python -m pytest tests/integration/zotero
 
 Expected: 所有测试通过；fixture 数据库文件 hash 在测试前后相同。
 
-- [ ] **Step 6: 提交 Zotero repository**
+- [x] **Step 6: 提交 Zotero repository**
 
 ```powershell
 git add src/literature_pipeline/zotero tests/fixtures/zotero tests/integration/zotero
