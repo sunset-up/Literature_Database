@@ -1316,7 +1316,7 @@ git commit -m "feat: resolve safe Zotero stored PDFs"
 - Create: `tests/unit/conversion/test_model_fingerprint.py`
 - Create: `tests/unit/conversion/test_source_snapshot.py`
 
-- [ ] **Step 1: 写 frontmatter body-preservation 测试**
+- [x] **Step 1: 写 frontmatter body-preservation 测试**
 
 ```python
 import pytest
@@ -1348,7 +1348,7 @@ def test_missing_or_broken_frontmatter_fails() -> None:
     assert exc_info.value.problem.code == ErrorCode.FRONTMATTER_PARSE_FAILED
 ```
 
-- [ ] **Step 2: 写模型缓存增量哈希测试**
+- [x] **Step 2: 写模型缓存增量哈希测试**
 
 ```python
 from pathlib import Path
@@ -1406,7 +1406,7 @@ def test_same_relative_path_in_two_roots_does_not_collide(tmp_path: Path, mocker
 
 `tests/unit/conversion/test_source_snapshot.py` 覆盖正常 snapshot、hash 期间文件变化后重试一次、第二次仍变化时返回结构化错误，以及相同 size/mtime 但内容不同得到不同 sha256。
 
-- [ ] **Step 3: 运行测试并确认失败**
+- [x] **Step 3: 运行测试并确认失败**
 
 Run:
 
@@ -1416,7 +1416,7 @@ conda run -n literature_database python -m pytest tests/unit/vault tests/unit/co
 
 Expected: FAIL，缺少 frontmatter、manifest、fingerprint 和 source snapshot 模块。
 
-- [ ] **Step 4: 实现稳定 YAML、Manifest 校验和缓存算法**
+- [x] **Step 4: 实现稳定 YAML、Manifest 校验和缓存算法**
 
 Frontmatter 使用 `yaml.safe_load`/`safe_dump(sort_keys=False, allow_unicode=True)`，先定位两个独立的 `---\n` 分隔符，再原样拼接 body bytes。`serialize_frontmatter()` 返回开始分隔符、YAML、结束分隔符和末尾恰好一个 LF，不包含 body 前的空白行；调用方固定执行 `frontmatter_bytes + b"\n" + body_bytes`，因此 serializer 与插入分隔共同形成固定 `---\n\n` 边界。Windows 输入统一为 LF；测试覆盖普通 body 前恰好两个 LF且无额外空行、空 body、body 本身以 LF 开头时第三个 LF 属于未修改的 body，以及 metadata refresh 前后 body bytes 不变。Manifest 使用 Pydantic `extra="forbid"`，原子写入只允许 staging。
 
@@ -1466,13 +1466,13 @@ def snapshot_source_pdf(path: Path) -> SourceSnapshot:
 
 `resolve()` 捕获文件读取、stat、JSON、fsync 和 replace 的原生异常；安全重建仍失败时只抛 `PipelineError(CONVERTER_FINGERPRINT_INVALID)`。缓存损坏不得向 CLI 泄漏 `OSError`/JSON exception，也不得使用旧 aggregate 继续 skip。
 
-- [ ] **Step 5: 增加 Manifest 决策表测试**
+- [x] **Step 5: 增加 Manifest 决策表测试**
 
 参数化覆盖：source hash 变化、attachment identity 变化、converter fingerprint 变化、metadata-only 变化、article/body hash 不一致、资源缺失、全部一致 skip。断言返回枚举只允许 `FULL_CONVERSION`、`METADATA_REFRESH`、`SKIP`、`REPORT_ONLY`。
 
 同一测试阶段完整覆盖 frontmatter/metadata fingerprint：条件字段为 `None` 时省略；authors、collection keys/paths 永远为数组；DOI trim；中文、冒号、引号、换行；稳定字段顺序、UTF-8、LF、frontmatter 后固定一个空行；collection 输入顺序不同得到相同 fingerprint；authors 顺序保留。以单一 `FRONTMATTER_SOURCE_FIELDS` 映射驱动 frontmatter 和 fingerprint，测试断言每个写入字段都在 fingerprint payload 中，新增可选字段但未加入映射时测试失败。
 
-- [ ] **Step 6: 运行单元测试和类型检查**
+- [x] **Step 6: 运行单元测试和类型检查**
 
 Run:
 
@@ -1484,7 +1484,7 @@ conda run -n literature_database mypy src/literature_pipeline/vault src/literatu
 
 Expected: 所有测试通过；第二次缓存读取未调用 `_hash_file`。
 
-- [ ] **Step 7: 提交 Manifest 与模型指纹**
+- [x] **Step 7: 提交 Manifest 与模型指纹**
 
 ```powershell
 git add src/literature_pipeline/vault src/literature_pipeline/conversion/model_fingerprint.py src/literature_pipeline/conversion/source_snapshot.py tests/unit/vault tests/unit/conversion

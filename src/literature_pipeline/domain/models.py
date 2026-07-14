@@ -83,3 +83,15 @@ class SourceSnapshot(StrictModel):
         ):
             raise ValueError("sha256 must contain exactly 64 hexadecimal characters")
         return normalized
+
+
+class ModelRoot(StrictModel):
+    root_id: str
+    path: Path
+
+    @field_validator("root_id")
+    @classmethod
+    def validate_root_id(cls, value: str) -> str:
+        if not value or value.strip() != value:
+            raise ValueError("root_id must be a non-empty stable identifier")
+        return value

@@ -8,6 +8,7 @@ from literature_pipeline.domain.errors import (
 from literature_pipeline.domain.models import (
     AttachmentCandidate,
     ItemMetadata,
+    ModelRoot,
     ResolvedAttachment,
     SelectedAttachment,
     SelectionReason,
@@ -23,6 +24,7 @@ __all__ = [
     "ErrorCode",
     "ErrorProblem",
     "ItemMetadata",
+    "ModelRoot",
     "PipelineError",
     "ResolvedAttachment",
     "SelectedAttachment",
