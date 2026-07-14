@@ -382,16 +382,20 @@ git commit -m "docs: freeze phase one protocol"
 - Create: `environment.yml`
 - Create: `pyproject.toml`
 - Create: `.env.example`
-- Create: `.gitignore`
+- Modify: `.gitignore`
 - Create: `src/literature_pipeline/__init__.py`
 - Create: `src/literature_pipeline/config.py`
 - Create: `src/literature_pipeline/logging_config.py`
+- Create: `src/literature_pipeline/domain/__init__.py`
+- Create: `src/literature_pipeline/domain/models.py`
+- Create: `src/literature_pipeline/domain/errors.py`
 - Create: `src/literature_pipeline/diagnostics/redaction.py`
 - Create: `tests/unit/test_config.py`
 - Create: `tests/unit/test_logging_config.py`
+- Create: `tests/unit/domain/test_errors.py`
 - Create: `tests/unit/diagnostics/test_redaction.py`
 
-- [ ] **Step 1: 写配置失败测试**
+- [x] **Step 1: 写配置失败测试**
 
 ```python
 from pathlib import Path
@@ -432,13 +436,13 @@ def test_marker_options_are_canonical_json() -> None:
     assert first.marker_options_json == second.marker_options_json
 ```
 
-- [ ] **Step 2: 运行测试并确认因包不存在而失败**
+- [x] **Step 2: 运行测试并确认因包不存在而失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/test_config.py -v`
 
 Expected: FAIL，包含 `ModuleNotFoundError: No module named 'literature_pipeline'`。
 
-- [ ] **Step 3: 创建环境文件、包配置和最小 Settings**
+- [x] **Step 3: 创建环境文件、包配置和最小 Settings**
 
 环境文件和 `pyproject.toml` 使用第 2 节的完整内容。`config.py`：
 
@@ -496,7 +500,7 @@ class Settings(BaseSettings):
 
 `config.py` 同时导入 `json` 和 `ValidationError`。CLI 显式参数在构造 Settings 时传入，因此覆盖环境变量。
 
-`configure_logging(settings) -> tuple[WarningProblem, ...]` 使用 `platformdirs.user_log_path("literature-pipeline")` 和 `RotatingFileHandler(maxBytes=settings.log_max_bytes, backupCount=settings.log_backup_count)`；只给文件和 stderr 安装 handler，永不把 logging handler 挂到 stdout。初始化日志或运行 doctor 时删除该应用日志目录中 `mtime` 超过 `log_retention_days` 的轮换日志；清理失败追加 `LOG_WRITE_WARNING` 并返回，不得阻塞转换。composition root 把该 tuple 注入 orchestrator 的 `startup_warnings`，不得只写日志后丢弃。`redaction.py` 用已知配置路径替换用户目录、Vault、Zotero DB/data、PDF、Python executable 和模型缓存根目录，诊断导出前再次脱敏。
+Task 1 同时提前创建 `domain/models.py` 中的 `StrictModel`，以及 `domain/errors.py` 中 protocol v1 已冻结的完整 `ErrorCode`、`WarningCode`、`ErrorProblem`、`WarningProblem` 和 `PipelineError`；这是为 logging 提供唯一领域基础的任务排序调整，不改变任何公开字段、枚举值或默认值。`configure_logging(settings) -> tuple[WarningProblem, ...]` 使用 `platformdirs.user_log_path("literature-pipeline")` 和 `RotatingFileHandler(maxBytes=settings.log_max_bytes, backupCount=settings.log_backup_count)`；只给文件和 stderr 安装 handler，永不把 logging handler 挂到 stdout。初始化日志或运行 doctor 时删除该应用日志目录中 `mtime` 超过 `log_retention_days` 的轮换日志；清理失败追加 `LOG_WRITE_WARNING` 并返回，不得阻塞转换。composition root 把该 tuple 注入 orchestrator 的 `startup_warnings`，不得只写日志后丢弃。`redaction.py` 用已知配置路径替换用户目录、Vault、Zotero DB/data、PDF、Python executable 和模型缓存根目录，诊断导出前再次脱敏。
 
 `__init__.py`：
 
@@ -504,7 +508,7 @@ class Settings(BaseSettings):
 __version__ = "0.1.0"
 ```
 
-- [ ] **Step 4: 安装开发依赖并执行基础质量检查**
+- [x] **Step 4: 安装开发依赖并执行基础质量检查**
 
 Run:
 
@@ -518,10 +522,10 @@ conda run -n literature_database mypy src
 
 Expected: 配置、日志轮换、保留天数、路径脱敏测试通过；Ruff 和 mypy exit code 0。Task 1 只验证 logging handler 不绑定 stdout；Python `print()`、原生 fd 1 和 CLI 协议 stdout 隔离分别留到 Task 6 与 Task 13 验证。
 
-- [ ] **Step 5: 提交项目骨架**
+- [x] **Step 5: 提交项目骨架**
 
 ```powershell
-git add environment.yml pyproject.toml .env.example .gitignore src/literature_pipeline tests/unit/test_config.py tests/unit/test_logging_config.py tests/unit/diagnostics/test_redaction.py
+git add environment.yml pyproject.toml .env.example .gitignore src/literature_pipeline tests/unit/test_config.py tests/unit/test_logging_config.py tests/unit/domain/test_errors.py tests/unit/diagnostics/test_redaction.py docs/superpowers/plans/literature-pipeline-phase1-implementation-plan.md
 git commit -m "build: scaffold literature pipeline package"
 ```
 
@@ -530,10 +534,10 @@ git commit -m "build: scaffold literature pipeline package"
 **规范依据：** `ARCH-3`、`PROTO-1`、`PROTO-4`、`PROTO-5`
 
 **Files:**
-- Create: `src/literature_pipeline/domain/__init__.py`
-- Create: `src/literature_pipeline/domain/errors.py`
+- Modify: `src/literature_pipeline/domain/__init__.py`
+- Modify: `src/literature_pipeline/domain/errors.py`
 - Create: `src/literature_pipeline/domain/contracts.py`
-- Create: `src/literature_pipeline/domain/models.py`
+- Modify: `src/literature_pipeline/domain/models.py`
 - Create: `src/literature_pipeline/domain/ports.py`
 - Create: `src/literature_pipeline/domain/warnings.py`
 - Create: `src/literature_pipeline/protocol/__init__.py`
