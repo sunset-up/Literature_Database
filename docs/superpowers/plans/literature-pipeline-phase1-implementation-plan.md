@@ -1891,7 +1891,7 @@ Expected: Task 8 开始前，`TransactionManager.begin()` 与 `mark_staging_vali
 - Create: `tests/unit/vault/test_generated_validator.py`
 - Create: `tests/unit/vault/test_metadata_sync.py`
 
-- [ ] **Step 1: 写确定性输出和 external policy 贯通测试**
+- [x] **Step 1: 写确定性输出和 external policy 贯通测试**
 
 构造含同名图片、重复引用、中文/空格图片名、Markdown/HTML/Obsidian 图片和 HTTP/HTTPS image 的 `MarkerResult`。两次调用 `OutputBuilder.prepare()`，断言 article/assets/manifest/hash 完全相同；allow 策略的 `EXTERNAL_ASSET_REFERENCE` 进入 `PreparedOutput.warnings`，reject 策略已在 normalizer 失败。orphan asset 另由 GeneratedOutputValidator fixture 验证并产生 `ORPHAN_ASSET_FOUND`；策略变化必须改变 converter fingerprint。
 
@@ -1906,11 +1906,11 @@ def test_output_builder_is_byte_deterministic(builder, marker_result, context) -
     assert first.manifest.outputs.asset_count == len(first.assets)
 ```
 
-- [ ] **Step 2: 固定 canonical 图片与 frontmatter 规则**
+- [x] **Step 2: 固定 canonical 图片与 frontmatter 规则**
 
 Marker 图片统一编码为 PNG。`OutputBuilder` 对原始名称做 Unicode NFC 和 `/` 规范化，按 `(normalized_name, content_sha256, original_index)` 排序并命名 `image-NNNN.png`。重复引用不重复消费，同名同 hash 去重，同名异内容按 source identity 映射，无法唯一映射则 `AMBIGUOUS_ASSET_REFERENCE`。`OutputBuilder` 固定执行 `frontmatter_bytes = serialize_frontmatter(...)` 和 `article_bytes = frontmatter_bytes + b"\n" + body_bytes`；serializer 尾部恰好一个 LF，普通 body 前恰好两个连续 LF且没有额外空行，body 自身以 LF 开头时不得吞掉或折叠该 body-owned LF。
 
-- [ ] **Step 3: 实现 PreparedOutput、OutputBuilder 与 MetadataSynchronizer**
+- [x] **Step 3: 实现 PreparedOutput、OutputBuilder 与 MetadataSynchronizer**
 
 ```python
 class OutputBuilder:
@@ -1924,7 +1924,7 @@ class OutputBuilder:
 
 OutputBuilder 只在内存组装，不创建 staging/generated/journal，也不重新 stat/hash PDF。MetadataSynchronizer 严格解析现有 frontmatter，只替换 metadata，保持 body bytes、assets、`converted_at`，并使用同一 `SourceSnapshot` 更新 source/hash/fingerprint/`metadata_refreshed_at`。测试覆盖 Windows CRLF 输入统一为 LF、空 body、以 LF 开头的 body，以及 refresh 后 body bytes 不变。
 
-- [ ] **Step 4: 实现受登记 staging 的 VaultExporter**
+- [x] **Step 4: 实现受登记 staging 的 VaultExporter**
 
 ```python
 class VaultExporter:
@@ -1938,7 +1938,7 @@ class VaultExporter:
 
 Exporter 只接受 Task 7 `begin()` 返回的完整 `TransactionHandle`，写入前逐项验证：`handle.run_id == lock.run_id`；`handle.staging_dir` 是 `handle.item_dir` 的直接子目录且名称恰为 `.staging-<run-id>`；当前 journal 的 `run_id/operation/state/staging_dir` 分别等于 handle 的 `run_id/operation/staging_created/staging_dir`；staging real path 未逃逸。随后写 `article.md`、`assets/`、`manifest.json`，不得根据裸路径推断事务、不得自行决定目录名、创建 transaction root、写 journal、验证 generated 或 promotion。测试覆盖正常 handle、错误 run_id、错误 operation、非当前 journal、staging 路径被替换、其他 item 的 handle 和 lock ownership mismatch；未登记目录、中断写入和 manifest 写入前失败均保留 journal/staging 供 Task 9 recovery。
 
-- [ ] **Step 5: 实现唯一 generated 文件系统校验器**
+- [x] **Step 5: 实现唯一 generated 文件系统校验器**
 
 ```python
 class GeneratedOutputValidator:
@@ -1947,7 +1947,7 @@ class GeneratedOutputValidator:
 
 它唯一负责 article hash、body hash、frontmatter、asset existence/count、Markdown 图片引用、path containment、symlink/junction/reparse point 和 orphan asset；warnings 原样进入 `ValidationResult.warnings`。它不改写 Markdown。verify/report-only 的只读报告可包含 `unsafe_asset_references` 以诊断已有文件；转换 staging 中发现同类危险引用时 `ValidationResult` 必须 invalid，绝不允许 promotion。`ManifestStore` 只验证 manifest 自身，`VaultExporter` 不提供 validate facade；调用方直接调用 `GeneratedOutputValidator.validate()`。
 
-- [ ] **Step 6: 运行输出链测试并提交**
+- [x] **Step 6: 运行输出链测试并提交**
 
 ```powershell
 conda run -n literature_database python -m pytest tests/unit/conversion/test_output_builder.py tests/unit/vault/test_exporter.py tests/unit/vault/test_generated_validator.py tests/unit/vault/test_metadata_sync.py -v

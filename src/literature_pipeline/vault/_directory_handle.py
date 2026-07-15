@@ -3,6 +3,7 @@ from __future__ import annotations
 import errno
 import os
 import secrets
+import stat
 from abc import ABC, abstractmethod
 from contextlib import suppress
 from pathlib import Path, PurePath
@@ -26,6 +27,41 @@ def _required_posix_flag(name: str) -> int:
     return value
 
 
+def _parse_file_names_information(payload: bytes, used: int) -> tuple[str, ...]:
+    """Parse a FILE_NAMES_INFORMATION chain without reading beyond IoStatus.Information."""
+    if used < 0 or used > len(payload):
+        raise OSError(errno.EINVAL, "directory enumeration returned an invalid byte count")
+    if used == 0:
+        return ()
+    names: list[str] = []
+    offset = 0
+    while True:
+        if offset + 12 > used:
+            raise OSError(errno.EINVAL, "directory enumeration entry is truncated")
+        next_offset = int.from_bytes(payload[offset : offset + 4], "little")
+        name_length = int.from_bytes(payload[offset + 8 : offset + 12], "little")
+        name_start = offset + 12
+        name_end = name_start + name_length
+        if name_length == 0 or name_length % 2 or name_end > used:
+            raise OSError(errno.EINVAL, "directory enumeration name is invalid")
+        try:
+            name = payload[name_start:name_end].decode("utf-16-le")
+        except UnicodeError as exc:
+            raise OSError(errno.EINVAL, "directory enumeration name is invalid") from exc
+        if name not in {".", ".."}:
+            _validate_leaf(name)
+            names.append(name)
+        if next_offset == 0:
+            if name_end != used:
+                raise OSError(errno.EINVAL, "directory enumeration has trailing data")
+            break
+        minimum_offset = 12 + name_length
+        if next_offset < minimum_offset or next_offset % 4 or offset + next_offset >= used:
+            raise OSError(errno.EINVAL, "directory enumeration chain is invalid")
+        offset += next_offset
+    return tuple(names)
+
+
 class _DirectoryBackend(ABC):
     @abstractmethod
     def mkdir_child(self, name: str, *, exist_ok: bool) -> _DirectoryBackend: ...
@@ -38,6 +74,9 @@ class _DirectoryBackend(ABC):
 
     @abstractmethod
     def read_bytes(self, name: str) -> bytes: ...
+
+    @abstractmethod
+    def list_names(self) -> tuple[str, ...]: ...
 
     @abstractmethod
     def identity(self) -> tuple[int, int]: ...
@@ -114,12 +153,26 @@ class _PosixDirectoryBackend(_DirectoryBackend):
         flags = os.O_RDONLY | _required_posix_flag("O_NOFOLLOW")
         descriptor = os.open(name, flags, dir_fd=self._descriptor)
         try:
+            before = os.fstat(descriptor)
+            if not stat.S_ISREG(before.st_mode):
+                raise OSError(errno.EINVAL, "handle-relative target is not a regular file")
             chunks: list[bytes] = []
             while chunk := os.read(descriptor, 65536):
                 chunks.append(chunk)
+            after = os.fstat(descriptor)
+            current = os.stat(name, dir_fd=self._descriptor, follow_symlinks=False)
+
+            def identity(value: os.stat_result) -> tuple[int, int, int]:
+                return (value.st_dev, value.st_ino, value.st_mode)
+
+            if identity(before) != identity(after) or identity(after) != identity(current):
+                raise OSError(errno.ESTALE, "handle-relative file identity changed")
             return b"".join(chunks)
         finally:
             os.close(descriptor)
+
+    def list_names(self) -> tuple[str, ...]:
+        return tuple(sorted(os.listdir(self._descriptor)))
 
     def identity(self) -> tuple[int, int]:
         value = os.fstat(self._descriptor)
@@ -285,6 +338,20 @@ if os.name == "nt":
         wintypes.ULONG,
     ]
     _ntdll.NtSetInformationFile.restype = wintypes.LONG
+    _ntdll.NtQueryDirectoryFile.argtypes = [
+        wintypes.HANDLE,
+        wintypes.HANDLE,
+        wintypes.LPVOID,
+        wintypes.LPVOID,
+        ctypes.POINTER(_IoStatusBlock),
+        wintypes.LPVOID,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.BOOLEAN,
+        wintypes.LPVOID,
+        wintypes.BOOLEAN,
+    ]
+    _ntdll.NtQueryDirectoryFile.restype = wintypes.LONG
     _ntdll.RtlNtStatusToDosError.argtypes = [wintypes.ULONG]
     _ntdll.RtlNtStatusToDosError.restype = wintypes.ULONG
 
@@ -490,6 +557,7 @@ if os.name == "nt":
                 name, directory=False, disposition=_FILE_OPEN, readable=True
             )
             try:
+                before = self._file_identity(handle)
                 chunks: list[bytes] = []
                 while True:
                     buffer = ctypes.create_string_buffer(65536)
@@ -503,10 +571,74 @@ if os.name == "nt":
                     ):
                         _raise_last_error("handle-relative read failed")
                     if read.value == 0:
+                        after = self._file_identity(handle)
+                        current_handle = self._create_relative(
+                            name,
+                            directory=False,
+                            disposition=_FILE_OPEN,
+                            readable=True,
+                        )
+                        try:
+                            current = self._file_identity(current_handle)
+                        finally:
+                            _kernel32.CloseHandle(wintypes.HANDLE(current_handle))
+                        if before != after or after != current:
+                            raise OSError("handle-relative file identity changed")
                         return b"".join(chunks)
                     chunks.append(buffer.raw[: read.value])
             finally:
                 _kernel32.CloseHandle(wintypes.HANDLE(handle))
+
+        def list_names(self) -> tuple[str, ...]:
+            names: list[str] = []
+            restart_scan = True
+            while True:
+                buffer = ctypes.create_string_buffer(65536)
+                io_status = _IoStatusBlock()
+                status = int(
+                    _ntdll.NtQueryDirectoryFile(
+                        wintypes.HANDLE(self._handle),
+                        None,
+                        None,
+                        None,
+                        ctypes.byref(io_status),
+                        ctypes.byref(buffer),
+                        len(buffer),
+                        12,  # FileNamesInformation
+                        False,
+                        None,
+                        restart_scan,
+                    )
+                )
+                unsigned_status = status & 0xFFFFFFFF
+                if unsigned_status == 0x80000006:  # STATUS_NO_MORE_FILES
+                    break
+                if unsigned_status not in {0, 0x80000005}:  # STATUS_BUFFER_OVERFLOW
+                    _raise_ntstatus(status, "directory enumeration failed")
+                used = int(io_status.Information)
+                if used <= 0:
+                    raise OSError(errno.EIO, "directory enumeration returned no data")
+                names.extend(_parse_file_names_information(buffer.raw, used))
+                restart_scan = False
+            return tuple(sorted(names))
+
+        @staticmethod
+        def _file_identity(handle: int) -> tuple[int, int, int, int]:
+            information = _ByHandleFileInformation()
+            if not _kernel32.GetFileInformationByHandle(
+                wintypes.HANDLE(handle), ctypes.byref(information)
+            ):
+                _raise_last_error("could not inspect handle-relative file identity")
+            if information.dwFileAttributes & _FILE_ATTRIBUTE_REPARSE_POINT:
+                raise OSError("handle-relative file is a reparse point")
+            file_index = (information.nFileIndexHigh << 32) | information.nFileIndexLow
+            size = (information.nFileSizeHigh << 32) | information.nFileSizeLow
+            return (
+                information.dwVolumeSerialNumber,
+                file_index,
+                size,
+                information.dwFileAttributes,
+            )
 
         def identity(self) -> tuple[int, int]:
             information = _ByHandleFileInformation()
@@ -556,6 +688,12 @@ class ParentDirectoryHandle:
     def read_bytes(self, name: str) -> bytes:
         _validate_leaf(name)
         return self._backend.read_bytes(name)
+
+    def list_names(self) -> tuple[str, ...]:
+        names = self._backend.list_names()
+        for name in names:
+            _validate_leaf(name)
+        return names
 
     def verify_path(self, path: Path) -> None:
         value = path.stat(follow_symlinks=False)

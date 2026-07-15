@@ -1,3 +1,5 @@
+import os
+import struct
 from pathlib import Path
 
 import pytest
@@ -121,3 +123,83 @@ def test_native_double_failure_preserves_rename_error_and_still_closes_handle(
         assert exc_info.value is primary
         assert close.call_count > calls_before
         assert any("secondary cleanup failure" in note for note in exc_info.value.__notes__)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows native directory enumeration")
+def test_windows_list_names_never_falls_back_to_path_enumeration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item = tmp_path / "item"
+    item.mkdir()
+    (item / "b.txt").write_bytes(b"b")
+    (item / "a.txt").write_bytes(b"a")
+
+    def reject_path_fallback(*_args: object, **_kwargs: object) -> list[str]:
+        raise AssertionError("pathname enumeration is forbidden")
+
+    monkeypatch.setattr(os, "listdir", reject_path_fallback)
+    with ParentDirectoryHandle.open(item) as handle:
+        assert handle.list_names() == ("a.txt", "b.txt")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows native directory enumeration")
+def test_windows_list_names_remains_bound_after_directory_path_replacement(
+    tmp_path: Path,
+) -> None:
+    item = tmp_path / "item"
+    displaced = tmp_path / "item-displaced"
+    item.mkdir()
+    (item / "inside.txt").write_bytes(b"inside")
+    with ParentDirectoryHandle.open(item) as handle:
+        try:
+            item.replace(displaced)
+        except PermissionError as exc:
+            pytest.skip(f"directory replacement privilege unavailable: {exc}")
+        item.mkdir()
+        (item / "outside.txt").write_bytes(b"outside")
+        assert handle.list_names() == ("inside.txt",)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows native parser contract")
+def test_file_names_information_parser_filters_dots_and_reads_chained_entries() -> None:
+    import literature_pipeline.vault._directory_handle as module
+
+    def entry(name: str, next_offset: int) -> bytes:
+        encoded = name.encode("utf-16-le")
+        value = struct.pack("<III", next_offset, 0, len(encoded)) + encoded
+        return value if next_offset == 0 else value.ljust(next_offset, b"\x00")
+
+    first = entry(".", 16)
+    second = entry("..", 16)
+    third = entry("z.txt", 0)
+    payload = first + second + third
+    assert module._parse_file_names_information(payload, len(payload)) == ("z.txt",)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows native parser contract")
+@pytest.mark.parametrize(
+    "payload",
+    [
+        b"\x00" * 11,
+        struct.pack("<III", 0, 0, 3) + b"abc",
+        struct.pack("<III", 100, 0, 2) + b"a\x00",
+        struct.pack("<III", 0, 0, 2) + b"a\x00TRAIL",
+    ],
+)
+def test_file_names_information_parser_rejects_malformed_buffers(payload: bytes) -> None:
+    import literature_pipeline.vault._directory_handle as module
+
+    with pytest.raises(OSError):
+        module._parse_file_names_information(payload, len(payload))
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows native error mapping")
+def test_windows_list_names_maps_unexpected_ntstatus(tmp_path: Path, mocker) -> None:
+    import literature_pipeline.vault._directory_handle as module
+
+    item = tmp_path / "item"
+    item.mkdir()
+    mocker.patch.object(module._ntdll, "NtQueryDirectoryFile", return_value=-1073741790)
+    with ParentDirectoryHandle.open(item) as handle, pytest.raises(OSError) as exc_info:
+        handle.list_names()
+    assert "directory enumeration failed" in str(exc_info.value)
