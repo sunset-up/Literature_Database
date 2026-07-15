@@ -1508,7 +1508,7 @@ git commit -m "feat: add manifests and converter fingerprints"
 - Create: `tests/marker/test_marker_compatibility.py`
 - Create: `tests/marker/test_real_marker.py`
 
-- [ ] **Step 1: 写 Marker 延迟加载测试**
+- [x] **Step 1: 写 Marker 延迟加载测试**
 
 ```python
 from pathlib import Path
@@ -1566,7 +1566,7 @@ def test_real_artifact_identity_inspects_once(real_path_adapter, runtime_inspect
 
 同一 Task 实现 `TempWorkdir.create(run_id, lock_identity: LockIdentity | None, kind, temp_root=None)`、原子 owner metadata、marker kind 专用的 `item_marker_dir()` 和 best-effort cleanup，owner kind 只接受 Task 2 的 `MARKER_WORKDIR`/`DIAGNOSTIC_WORKDIR`。marker kind 强制要求有效 lock identity；只读的 doctor full 可用 `lock_identity=None` 创建 diagnostic kind，但仍写进程身份 owner。Task 6 单元测试两类 owner 的完整 schema，Task 12 的 Cleaner 只消费该已冻结协议。第一个测试步骤还创建 `build_minimal_pdf.py`，使用 ReportLab `canvas.Canvas` 生成合法一页 PDF；禁止用只有 `%PDF-` 文本头的伪 PDF。
 
-- [ ] **Step 2: 写 Markdown AST 和 asset 安全测试**
+- [x] **Step 2: 写 Markdown AST 和 asset 安全测试**
 
 ```python
 import pytest
@@ -1624,13 +1624,13 @@ def test_file_url_is_always_rejected(policy: ExternalImagePolicy) -> None:
     assert exc_info.value.problem.code == ErrorCode.MARKER_OUTPUT_INVALID
 ```
 
-- [ ] **Step 3: 运行测试并确认失败**
+- [x] **Step 3: 运行测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/conversion/test_marker_adapter.py tests/unit/conversion/test_markdown.py -v`
 
 Expected: FAIL，模块尚未实现。
 
-- [ ] **Step 4: 实现 Marker 适配器**
+- [x] **Step 4: 实现 Marker 适配器**
 
 ```python
 from collections.abc import Callable
@@ -1743,7 +1743,7 @@ external_image_policy = (
 normalizer = MarkerMarkdownNormalizer(external_image_policy)
 ```
 
-- [ ] **Step 5: 实现 parser 驱动的 Markdown 规范化**
+- [x] **Step 5: 实现 parser 驱动的 Markdown 规范化**
 
 `NormalizedMarkdown` 只包含 `markdown`/`body_bytes`、canonical `assets`、`missing_assets` 和 `warnings`；不得包含 `unsafe_asset_references` 或以其他字段表达“危险引用但继续转换”。实现 `MarkerMarkdownNormalizer.__init__(external_image_policy)` 与 `normalize(markdown, assets) -> NormalizedMarkdown`：使用 `MarkdownIt("commonmark")` 解析 Markdown token；HTML token 交给 `BeautifulSoup(html_fragment, "html.parser")`；Obsidian embed 通过 markdown-it 自定义 inline rule 转成 image token。HTTP/HTTPS 在 allow 策略下保留并产生 `EXTERNAL_ASSET_REFERENCE`，在 reject 策略下抛 `MARKER_OUTPUT_INVALID`；`file://`、绝对/drive 本地路径、含 query 的本地路径和 `../` escaping path 在两种策略下都立即抛以下固定错误，不得返回正常结果：
 
@@ -1760,13 +1760,13 @@ raise PipelineError(
 
 该组件只负责图片映射、canonical asset 命名、HTML/Obsidian 转换与 external warning，不读取 generated，也不判断最终 orphan asset。对解析后的 URL 做一次 percent-decode、`\` 转 `/`、移除 fragment；query 必须在移除前判定并拒绝，不得把 query-bearing 本地路径规范化成安全路径；不得对全文使用图片正则扫描。生成后 article/body/hash、asset existence、path containment、symlink/reparse-point 和 orphan asset 校验由 Task 8 的 `GeneratedOutputValidator` 负责。`unsafe_asset_references` 只允许出现在 `GeneratedOutputValidator` 的 verify/report-only 只读结果，用于诊断已有文件，绝不参与转换阶段放行或 promotion。
 
-- [ ] **Step 6: 运行无模型单元测试**
+- [x] **Step 6: 运行无模型单元测试**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/conversion -v -m "not marker"`
 
 Expected: 单元测试通过且不创建 Marker 模型缓存目录；fake converter 的 `convert()` 可复用同一实例，`identity()` 连续调用只 inspect/hash 一次，`force_rehash=True` 触发 fingerprint cache 重新解析。
 
-- [ ] **Step 7: 运行 Marker 1.10.2 compatibility probe 与显式 smoke test**
+- [x] **Step 7: 运行 Marker 1.10.2 compatibility probe 与显式 smoke test**
 
 `tests/marker/test_marker_compatibility.py` 锁定 Marker 1.10.2，实测 `PdfConverter` 构造参数、`ConfigParser` 可用字段、`output_dir` 是否生效、artifact dict 结构、artifact config 的 `_name_or_path`/`_commit_hash`，并记录实际转换期间产生的文件位置。探针结果决定 `huggingface-hub` 和 `Pillow` 的最终直接依赖版本范围；凡生产代码直接 import 的包都必须在 `pyproject.toml` 直接声明，不依赖 Marker 的传递依赖。`tests/marker/test_real_marker.py` 必须带 `@pytest.mark.marker`，先调用 `build_minimal_pdf.py` 生成合法 PDF，再断言 Markdown 非空、图片映射可序列化。模型不存在时由测试明确 skip，只有设置 `LITERATURE_PIPELINE_ALLOW_MODEL_DOWNLOAD=1` 才允许下载。
 
@@ -1780,7 +1780,7 @@ conda run -n literature_database python -m pytest tests/marker/test_marker_compa
 
 Expected: compatibility probe 与 smoke test 通过；生成的 Markdown 不包含绝对 PDF、staging 或 Python 临时路径，并形成可验证的受控 workdir 能力记录。模型指纹测试还必须覆盖文件新增/删除、缓存 JSON 损坏、模型根变化、hash 期间文件变化、并发确定性、external-image policy 变化和 `force_rehash=True`。
 
-- [ ] **Step 8: 提交 Marker 边界**
+- [x] **Step 8: 提交 Marker 边界**
 
 ```powershell
 git add src/literature_pipeline/conversion tests/fixtures/marker tests/unit/conversion tests/marker

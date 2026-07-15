@@ -1,3 +1,4 @@
+from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -95,3 +96,51 @@ class ModelRoot(StrictModel):
         if not value or value.strip() != value:
             raise ValueError("root_id must be a non-empty stable identifier")
         return value
+
+
+class ExternalImagePolicy(StrEnum):
+    REJECT = "reject"
+    ALLOW_WITH_WARNING = "allow_with_warning"
+
+
+class MarkerAsset(StrictModel):
+    original_name: str
+    content: bytes
+    source_index: Annotated[int, Field(ge=0)]
+
+
+class MarkerResult(StrictModel):
+    markdown: str
+    metadata: dict[str, object]
+    images: tuple[MarkerAsset, ...]
+
+
+class MarkerRuntimeDescriptor(StrictModel):
+    package_version: str
+    model_id: str
+    model_roots: tuple[ModelRoot, ...]
+    effective_options: dict[str, object]
+
+
+class ConverterIdentity(StrictModel):
+    engine: Literal["marker"]
+    package_version: str
+    model_id: str
+    model_revision: str
+    config_hash: str
+    markdown_normalizer_version: Literal[1]
+    asset_normalizer_version: Literal[1]
+    frontmatter_schema_version: Literal[1]
+    output_schema_version: Literal[1]
+    external_image_policy: ExternalImagePolicy
+    fingerprint_sha256: str
+
+    @field_validator("config_hash", "fingerprint_sha256")
+    @classmethod
+    def validate_digest(cls, value: str) -> str:
+        normalized = value.lower()
+        if len(normalized) != 64 or any(
+            character not in "0123456789abcdef" for character in normalized
+        ):
+            raise ValueError("expected SHA-256 digest")
+        return normalized
