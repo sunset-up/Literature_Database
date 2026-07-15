@@ -267,12 +267,13 @@ def test_begin_checks_lock_path_is_not_symlink(
     lock: LockIdentity,
     mocker,
 ) -> None:
-    real_is_symlink = Path.is_symlink
+    from literature_pipeline.vault._directory_handle import ParentDirectoryHandle
+
     mocker.patch.object(
-        Path,
-        "is_symlink",
+        ParentDirectoryHandle,
+        "read_bytes_with_identity",
         autospec=True,
-        side_effect=lambda path: path == lock.lock_path or real_is_symlink(path),
+        side_effect=OSError(errno.ELOOP, "lock is a symlink"),
     )
     with pytest.raises(PipelineError) as exc_info:
         transaction_manager.begin(

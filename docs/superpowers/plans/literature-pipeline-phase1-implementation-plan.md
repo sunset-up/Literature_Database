@@ -1969,7 +1969,7 @@ Expected: Task 8 可独立调用 Task 7 的 begin/write/validate/mark 链；cano
 - Create: `tests/unit/locking/test_write_lock.py`
 - Create: `tests/integration/vault/test_transaction.py`
 
-- [ ] **Step 1: 写锁互斥、所有权和 journal 原子性测试**
+- [x] **Step 1: 写锁互斥、所有权和 journal 原子性测试**
 
 ```python
 import json
@@ -2009,7 +2009,7 @@ def test_second_writer_cannot_acquire_same_vault(tmp_path: Path) -> None:
 
 同组锁测试覆盖 non-owner release、missing-lock warning、不同 Vault 可并行、Vault symlink/别名归一化、PID reuse、损坏 JSON、file identity mismatch 和删除权限失败。Task 7 的 begin 顺序与 handle 测试不得移回本 Task。
 
-- [ ] **Step 2: 写状态恢复参数化测试**
+- [x] **Step 2: 写状态恢复参数化测试**
 
 ```python
 import pytest
@@ -2031,13 +2031,13 @@ def test_recovery_matrix(transaction_case, state, generated, staging, backup, ex
     assert case.manager.apply_recovery(inspection, None, case.lock_identity).action == expected
 ```
 
-- [ ] **Step 3: 运行测试并确认失败**
+- [x] **Step 3: 运行测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/locking tests/integration/vault/test_transaction.py -v`
 
 Expected: FAIL，locking 模块和完整 recovery 尚未实现；Task 7 的最小 begin 测试保持通过。
 
-- [ ] **Step 4: 实现进程身份、原子锁并扩展完整事务**
+- [x] **Step 4: 实现进程身份、原子锁并扩展完整事务**
 
 `process_identity.py` 使用 `psutil.Process(pid).create_time()`，UTC 序列化保留微秒。`SimpleWriteLock.acquire()` 使用 `os.O_CREAT | os.O_EXCL | os.O_WRONLY` 原子建锁并 flush/fsync；其 metadata schema 必须与 Task 7 `TransactionManager` 已验证的锁 fixture 完全一致，集成测试先真实 acquire，再调用 begin/mark/promote。release 固定执行 read -> schema validate -> run_id/pid/process_started_at compare -> file identity compare -> unlink，禁止直接删除。`inspect()`/`clear_stale()` 使用 Task 2 的枚举结果；双次读取变化、metadata 损坏或进程身份不确定时保留锁。
 
@@ -2045,13 +2045,13 @@ Task 9 在 Task 7 已通过测试的 `begin()`/`mark_staging_validated()` 上扩
 
 `promote(handle, lock)` 只接受状态为 `STAGING_VALIDATED` 的同一 handle；每个文件操作前写 pending，操作成功后写 applied。路径只能是 handle 中的 `.staging-<run-id>`、对应 `.backup-<run-id>` 和固定 journal。promotion 将 staging 整体重命名为 `generated/`；旧 generated 整体重命名为 backup。
 
-- [ ] **Step 5: 实现两阶段恢复决策映射**
+- [x] **Step 5: 实现两阶段恢复决策映射**
 
 `inspect_recovery(item_dir, lock)` 只检查 journal、generated/staging/backup 的存在性和验证结果，并返回是否需要 source context；它不得猜测 source 是否可访问。orchestrator 在 `requires_source_check=True` 时必须通过 Task 11 的 `_resolve_recovery_source()` 构造真实可达的 `RecoverySourceContext(accessible, source=SourceSnapshot | None)`，随后调用 `apply_recovery(inspection, source, lock)`。每个状态使用独立 handler；未列出的组合统一抛 `PipelineError(TRANSACTION_STATE_MISMATCH)`，多个 staging/backup 不猜测。
 
 `completed + invalid generated` 的固定矩阵：source accessible 且无 backup 时，把 completed-invalid journal 原子保留为 `.transaction.completed-invalid-<run-id>.json` 并允许新转换；source unavailable 返回 `TRANSACTION_RECOVERY_REQUIRED`；存在唯一 backup 时不自动覆盖，返回人工恢复；多个 backup 返回 `TRANSACTION_STATE_MISMATCH`。`rollback_failed` 与损坏 journal 保留全部现场并禁止新事务。新 journal 的 `recovery_evidence` 引用 evidence 文件；新转换成功且 generated 验证通过后才清理，失败时保留。
 
-- [ ] **Step 6: 完成崩溃注入矩阵**
+- [x] **Step 6: 完成崩溃注入矩阵**
 
 参数化 fixture builder 生成以下笛卡尔维度，但只保留设计定义的合法组合和必须拒绝的非法组合：`operation={full_conversion,metadata_refresh}`、`had_previous_generated={true,false}`、11 个 journal state、generated/staging/backup 的 `{absent,valid,invalid}`，以及 staging/backup 的 `{one,multiple}`。崩溃注入覆盖 journal 写入前、journal 写入后/staging 创建前、staging 创建后/article 写入前、article 写入中、manifest 写入前、staging 验证前、`staging_validated` journal 写入前后，以及后续每个 pending/applied 边界。
 
@@ -2061,7 +2061,7 @@ Run: `conda run -n literature_database python -m pytest tests/integration/vault/
 
 Expected: 状态和崩溃矩阵全部通过。
 
-- [ ] **Step 7: 提交锁与完整事务管理器**
+- [x] **Step 7: 提交锁与完整事务管理器**
 
 ```powershell
 git add src/literature_pipeline/locking src/literature_pipeline/vault/transaction.py tests/unit/locking tests/integration/vault/test_transaction.py

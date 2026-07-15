@@ -76,7 +76,25 @@ class _DirectoryBackend(ABC):
     def read_bytes(self, name: str) -> bytes: ...
 
     @abstractmethod
+    def read_bytes_with_identity(self, name: str) -> tuple[bytes, tuple[int, ...]]: ...
+
+    @abstractmethod
+    def child_identity(self, name: str) -> tuple[int, ...]: ...
+
+    @abstractmethod
     def list_names(self) -> tuple[str, ...]: ...
+
+    @abstractmethod
+    def rename_child(self, source: str, destination: str) -> None: ...
+
+    @abstractmethod
+    def remove_tree(self, name: str) -> None: ...
+
+    @abstractmethod
+    def remove_file(self, name: str) -> None: ...
+
+    @abstractmethod
+    def remove_file_if_identity(self, name: str, expected: tuple[int, ...]) -> None: ...
 
     @abstractmethod
     def identity(self) -> tuple[int, int]: ...
@@ -150,6 +168,9 @@ class _PosixDirectoryBackend(_DirectoryBackend):
                 os.unlink(temporary, dir_fd=self._descriptor)
 
     def read_bytes(self, name: str) -> bytes:
+        return self.read_bytes_with_identity(name)[0]
+
+    def read_bytes_with_identity(self, name: str) -> tuple[bytes, tuple[int, ...]]:
         flags = os.O_RDONLY | _required_posix_flag("O_NOFOLLOW")
         descriptor = os.open(name, flags, dir_fd=self._descriptor)
         try:
@@ -162,17 +183,113 @@ class _PosixDirectoryBackend(_DirectoryBackend):
             after = os.fstat(descriptor)
             current = os.stat(name, dir_fd=self._descriptor, follow_symlinks=False)
 
-            def identity(value: os.stat_result) -> tuple[int, int, int]:
-                return (value.st_dev, value.st_ino, value.st_mode)
+            def identity(value: os.stat_result) -> tuple[int, ...]:
+                return (
+                    value.st_dev,
+                    value.st_ino,
+                    value.st_mode,
+                    value.st_size,
+                    value.st_mtime_ns,
+                )
 
             if identity(before) != identity(after) or identity(after) != identity(current):
                 raise OSError(errno.ESTALE, "handle-relative file identity changed")
-            return b"".join(chunks)
+            return b"".join(chunks), identity(after)
         finally:
             os.close(descriptor)
 
+    def child_identity(self, name: str) -> tuple[int, ...]:
+        _validate_leaf(name)
+        value = os.stat(name, dir_fd=self._descriptor, follow_symlinks=False)
+        if stat.S_ISLNK(value.st_mode):
+            raise OSError(errno.ELOOP, "child is a symbolic link")
+        return (value.st_dev, value.st_ino, value.st_mode, value.st_size, value.st_mtime_ns)
+
     def list_names(self) -> tuple[str, ...]:
         return tuple(sorted(os.listdir(self._descriptor)))
+
+    def rename_child(self, source: str, destination: str) -> None:
+        _validate_leaf(source)
+        _validate_leaf(destination)
+        os.rename(
+            source,
+            destination,
+            src_dir_fd=self._descriptor,
+            dst_dir_fd=self._descriptor,
+        )
+        os.fsync(self._descriptor)
+
+    def remove_tree(self, name: str) -> None:
+        _validate_leaf(name)
+        child = self.open_child(name)
+        try:
+            for entry in child.list_names():
+                try:
+                    nested = child.open_child(entry)
+                except (NotADirectoryError, OSError) as exc:
+                    if isinstance(exc, OSError) and exc.errno not in {
+                        errno.ENOTDIR,
+                        errno.EINVAL,
+                    }:
+                        raise
+                    os.unlink(entry, dir_fd=child._descriptor)
+                else:
+                    nested.close()
+                    child.remove_tree(entry)
+        finally:
+            child.close()
+        os.rmdir(name, dir_fd=self._descriptor)
+        os.fsync(self._descriptor)
+
+    def remove_file(self, name: str) -> None:
+        _validate_leaf(name)
+        os.unlink(name, dir_fd=self._descriptor)
+        os.fsync(self._descriptor)
+
+    def remove_file_if_identity(self, name: str, expected: tuple[int, ...]) -> None:
+        _validate_leaf(name)
+        quarantine = f".{name}.{secrets.token_hex(8)}.delete"
+        os.rename(
+            name,
+            quarantine,
+            src_dir_fd=self._descriptor,
+            dst_dir_fd=self._descriptor,
+        )
+        if self.child_identity(quarantine) != expected:
+            try:
+                os.stat(name, dir_fd=self._descriptor, follow_symlinks=False)
+            except FileNotFoundError:
+                try:
+                    os.rename(
+                        quarantine,
+                        name,
+                        src_dir_fd=self._descriptor,
+                        dst_dir_fd=self._descriptor,
+                    )
+                except OSError as restore_error:
+                    changed = OSError(
+                        errno.ESTALE,
+                        "mismatched file was quarantined but canonical restoration failed",
+                    )
+                    changed.add_note(f"quarantine retained as {quarantine}")
+                    raise changed from restore_error
+            except OSError as inspect_error:
+                changed = OSError(
+                    errno.ESTALE,
+                    "canonical lock could not be checked after quarantine",
+                )
+                changed.add_note(f"quarantine retained as {quarantine}")
+                raise changed from inspect_error
+            else:
+                changed = OSError(
+                    errno.ESTALE,
+                    "canonical lock was recreated while mismatched file was quarantined",
+                )
+                changed.add_note(f"quarantine retained as {quarantine}")
+                raise changed
+            raise OSError(errno.ESTALE, "file identity changed before deletion")
+        os.unlink(quarantine, dir_fd=self._descriptor)
+        os.fsync(self._descriptor)
 
     def identity(self) -> tuple[int, int]:
         value = os.fstat(self._descriptor)
@@ -552,6 +669,9 @@ if os.name == "nt":
                 _raise_ntstatus(status, "handle-relative journal replace failed")
 
         def read_bytes(self, name: str) -> bytes:
+            return self.read_bytes_with_identity(name)[0]
+
+        def read_bytes_with_identity(self, name: str) -> tuple[bytes, tuple[int, ...]]:
             _validate_leaf(name)
             handle = self._create_relative(
                 name, directory=False, disposition=_FILE_OPEN, readable=True
@@ -584,10 +704,26 @@ if os.name == "nt":
                             _kernel32.CloseHandle(wintypes.HANDLE(current_handle))
                         if before != after or after != current:
                             raise OSError("handle-relative file identity changed")
-                        return b"".join(chunks)
+                        return b"".join(chunks), before
                     chunks.append(buffer.raw[: read.value])
             finally:
                 _kernel32.CloseHandle(wintypes.HANDLE(handle))
+
+        def child_identity(self, name: str) -> tuple[int, ...]:
+            _validate_leaf(name)
+            try:
+                handle = self._create_relative(name, directory=True, disposition=_FILE_OPEN)
+            except OSError:
+                handle = self._create_relative(
+                    name,
+                    directory=False,
+                    disposition=_FILE_OPEN,
+                    readable=True,
+                )
+            try:
+                return self._file_identity(handle)
+            finally:
+                self._close_native_handle(handle, "identity handle close failed")
 
         def list_names(self) -> tuple[str, ...]:
             names: list[str] = []
@@ -621,6 +757,78 @@ if os.name == "nt":
                 names.extend(_parse_file_names_information(buffer.raw, used))
                 restart_scan = False
             return tuple(sorted(names))
+
+        def rename_child(self, source: str, destination: str) -> None:
+            _validate_leaf(source)
+            _validate_leaf(destination)
+            try:
+                handle = self._create_relative(source, directory=True, disposition=_FILE_OPEN)
+            except OSError:
+                handle = self._create_relative(
+                    source,
+                    directory=False,
+                    disposition=_FILE_OPEN,
+                    readable=True,
+                )
+            try:
+                self._rename_relative(handle, destination, replace=False)
+            finally:
+                self._close_native_handle(handle, "directory rename handle close failed")
+
+        def remove_tree(self, name: str) -> None:
+            _validate_leaf(name)
+            child = self.open_child(name)
+            try:
+                for entry in child.list_names():
+                    try:
+                        nested = child.open_child(entry)
+                    except OSError:
+                        file_handle = child._create_relative(
+                            entry,
+                            directory=False,
+                            disposition=_FILE_OPEN,
+                            readable=True,
+                        )
+                        try:
+                            child._delete_on_close(file_handle)
+                        finally:
+                            child._close_native_handle(
+                                file_handle, "file delete handle close failed"
+                            )
+                    else:
+                        nested.close()
+                        child.remove_tree(entry)
+                child._delete_on_close(child._handle)
+            finally:
+                child.close()
+
+        def remove_file(self, name: str) -> None:
+            _validate_leaf(name)
+            handle = self._create_relative(
+                name,
+                directory=False,
+                disposition=_FILE_OPEN,
+                readable=True,
+            )
+            try:
+                self._delete_on_close(handle)
+            finally:
+                self._close_native_handle(handle, "file delete handle close failed")
+
+        def remove_file_if_identity(self, name: str, expected: tuple[int, ...]) -> None:
+            _validate_leaf(name)
+            handle = self._create_relative(
+                name,
+                directory=False,
+                disposition=_FILE_OPEN,
+                readable=True,
+            )
+            try:
+                if self._file_identity(handle) != expected:
+                    raise OSError(errno.ESTALE, "file identity changed before deletion")
+                self._delete_on_close(handle)
+            finally:
+                self._close_native_handle(handle, "file delete handle close failed")
 
         @staticmethod
         def _file_identity(handle: int) -> tuple[int, int, int, int]:
@@ -689,11 +897,36 @@ class ParentDirectoryHandle:
         _validate_leaf(name)
         return self._backend.read_bytes(name)
 
+    def read_bytes_with_identity(self, name: str) -> tuple[bytes, tuple[int, ...]]:
+        _validate_leaf(name)
+        return self._backend.read_bytes_with_identity(name)
+
+    def child_identity(self, name: str) -> tuple[int, ...]:
+        _validate_leaf(name)
+        return self._backend.child_identity(name)
+
     def list_names(self) -> tuple[str, ...]:
         names = self._backend.list_names()
         for name in names:
             _validate_leaf(name)
         return names
+
+    def rename_child(self, source: str, destination: str) -> None:
+        _validate_leaf(source)
+        _validate_leaf(destination)
+        self._backend.rename_child(source, destination)
+
+    def remove_tree(self, name: str) -> None:
+        _validate_leaf(name)
+        self._backend.remove_tree(name)
+
+    def remove_file(self, name: str) -> None:
+        _validate_leaf(name)
+        self._backend.remove_file(name)
+
+    def remove_file_if_identity(self, name: str, expected: tuple[int, ...]) -> None:
+        _validate_leaf(name)
+        self._backend.remove_file_if_identity(name, expected)
 
     def verify_path(self, path: Path) -> None:
         value = path.stat(follow_symlinks=False)

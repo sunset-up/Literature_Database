@@ -1,25 +1,38 @@
 from __future__ import annotations
 
 import errno
+import hashlib
 import json
 import os
 import stat
 import tempfile
+from collections.abc import Callable
 from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Literal
 
-from pydantic import field_serializer, field_validator
+from pydantic import Field, field_serializer, field_validator
 
 from literature_pipeline.domain.base import StrictModel
 from literature_pipeline.domain.contracts import (
     JournalState,
     LockIdentity,
+    PromotionResult,
+    RecoveryAction,
+    RecoveryInspection,
+    RecoveryResult,
+    RecoverySourceContext,
     TransactionHandle,
     TransactionOperation,
 )
-from literature_pipeline.domain.errors import ErrorCode, ErrorProblem, PipelineError
+from literature_pipeline.domain.errors import (
+    ErrorCode,
+    ErrorProblem,
+    PipelineError,
+    WarningCode,
+    WarningProblem,
+)
 from literature_pipeline.vault._directory_handle import ParentDirectoryHandle
 from literature_pipeline.vault.paths import item_directory, validate_output_root
 
@@ -44,12 +57,30 @@ def _error(code: ErrorCode, message: str, suggestion: str, *, retryable: bool) -
 
 
 class Journal(StrictModel):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2
     run_id: str
     operation: TransactionOperation
     state: JournalState
     staging_dir: str | None = None
+    backup_dir: str | None = None
     had_previous_generated: bool
+    started_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    updated_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    recovery_evidence: str | None = None
+
+    @field_validator("started_at", "updated_at")
+    @classmethod
+    def normalize_journal_timestamp(cls, value: datetime) -> datetime:
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError("journal timestamp must be timezone-aware")
+        return value.astimezone(UTC)
+
+    @field_serializer("started_at", "updated_at")
+    def serialize_journal_timestamp(self, value: datetime) -> str:
+        return value.astimezone(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+
+    def transition(self, state: JournalState) -> Journal:
+        return self.model_copy(update={"state": state, "updated_at": datetime.now(UTC)})
 
 
 class _LockMetadata(StrictModel):
@@ -58,6 +89,8 @@ class _LockMetadata(StrictModel):
     run_id: str
     pid: int
     process_started_at: datetime
+    lock_created_at: datetime | None = None
+    command: str | None = None
 
     @field_validator("process_started_at")
     @classmethod
@@ -72,6 +105,10 @@ class _LockMetadata(StrictModel):
 
 
 class TransactionManager:
+    def __init__(self, validate_generated: Callable[[Path], bool] | None = None) -> None:
+        self._generated_validator = validate_generated or self._validate_generated_output
+        self._recovery_expected: dict[str, tuple[int, ...]] = {}
+
     def begin(
         self,
         vault: Path,
@@ -80,6 +117,7 @@ class TransactionManager:
         operation: TransactionOperation,
         lock: LockIdentity,
     ) -> TransactionHandle:
+        self._recovery_expected = {}
         self._verify_lock(lock)
         root = validate_output_root(vault)
         if root != lock.vault.absolute().resolve(strict=True):
@@ -123,12 +161,23 @@ class TransactionManager:
                     staging_name = f".staging-{run_id}"
                     staging_dir = item_dir / staging_name
                     had_previous_generated = (item_dir / "generated").is_dir()
+                    backup_name = f".backup-{run_id}" if had_previous_generated else None
+                    evidence_names = tuple(
+                        name
+                        for name in item_handle.list_names()
+                        if name.startswith(".transaction.recovery-")
+                        or name.startswith(".transaction.completed-invalid-")
+                    )
+                    if len(evidence_names) > 1:
+                        raise self._state_error("Multiple recovery evidence journals exist.")
                     journal = Journal(
                         run_id=run_id,
                         operation=operation,
                         state=JournalState.STAGING_CREATED,
                         staging_dir=staging_name,
+                        backup_dir=backup_name,
                         had_previous_generated=had_previous_generated,
+                        recovery_evidence=evidence_names[0] if evidence_names else None,
                     )
                     journal_identity = self._write_journal(
                         journal_path,
@@ -173,6 +222,7 @@ class TransactionManager:
         handle: TransactionHandle,
         lock: LockIdentity,
     ) -> None:
+        self._recovery_expected = {}
         self._verify_lock(lock)
         if handle.run_id != lock.run_id:
             raise self._ownership_error("Transaction handle belongs to a different run.")
@@ -217,7 +267,7 @@ class TransactionManager:
                     )
                     updated_journal_identity = self._write_journal(
                         journal_path,
-                        journal.model_copy(update={"state": JournalState.STAGING_VALIDATED}),
+                        journal.transition(JournalState.STAGING_VALIDATED),
                         parent_handle=item_handle,
                         replace=True,
                         path_change_code=ErrorCode.TRANSACTION_STATE_MISMATCH,
@@ -230,21 +280,723 @@ class TransactionManager:
             updated_journal_identity,
         )
 
+    def promote(self, handle: TransactionHandle, lock: LockIdentity) -> PromotionResult:
+        self._recovery_expected = {}
+        self._verify_lock(lock)
+        if handle.run_id != lock.run_id:
+            raise self._ownership_error("Transaction handle belongs to a different run.")
+        self._validate_handle_shape(handle, lock)
+        journal_path = handle.item_dir / ".transaction.json"
+        with ParentDirectoryHandle.open(lock.vault) as vault_handle:  # noqa: SIM117
+            with vault_handle.open_child("_items") as items_handle:
+                with items_handle.open_child(handle.item_dir.name) as item_handle:
+                    self._verify_parent_handle(
+                        item_handle, handle.item_dir, ErrorCode.TRANSACTION_STATE_MISMATCH
+                    )
+                    journal = self._read_journal(journal_path, item_handle)
+                    self._require_journal_handle(journal, handle, JournalState.STAGING_VALIDATED)
+                    backup_name = journal.backup_dir
+                    try:
+                        if journal.had_previous_generated:
+                            if backup_name != f".backup-{handle.run_id}":
+                                raise self._state_error("Transaction backup name is invalid.")
+                            journal = self._write_state(
+                                journal_path,
+                                journal,
+                                JournalState.BACKUP_MOVE_PENDING,
+                                item_handle,
+                            )
+                            self._mutate_rename(
+                                item_handle, handle.item_dir, "generated", backup_name
+                            )
+                            journal = self._write_state(
+                                journal_path, journal, JournalState.BACKUP_MOVED, item_handle
+                            )
+                        journal = self._write_state(
+                            journal_path, journal, JournalState.PROMOTION_PENDING, item_handle
+                        )
+                        self._mutate_rename(
+                            item_handle, handle.item_dir, handle.staging_dir.name, "generated"
+                        )
+                        journal = self._write_state(
+                            journal_path, journal, JournalState.PROMOTED, item_handle
+                        )
+                        if not self._generated_validator(handle.item_dir / "generated"):
+                            raise ValueError("promoted generated output failed validation")
+                        if backup_name is not None:
+                            journal = self._write_state(
+                                journal_path,
+                                journal,
+                                JournalState.BACKUP_CLEANUP_PENDING,
+                                item_handle,
+                            )
+                            try:
+                                self._mutate_remove_tree(
+                                    item_handle, handle.item_dir, backup_name
+                                )
+                            except (OSError, RuntimeError, PipelineError) as cleanup:
+                                raise _error(
+                                    ErrorCode.TRANSACTION_RECOVERY_REQUIRED,
+                                    "Promoted output is valid but backup cleanup is incomplete.",
+                                    "Retry recovery to finish backup cleanup; do not restore it.",
+                                    retryable=True,
+                                ) from cleanup
+                        journal = self._write_state(
+                            journal_path, journal, JournalState.COMPLETED, item_handle
+                        )
+                        self._complete_transaction(item_handle, handle.item_dir, journal)
+                    except PipelineError:
+                        raise
+                    except (OSError, RuntimeError, ValueError) as exc:
+                        if backup_name is not None and self._child_exists(
+                            item_handle, backup_name
+                        ):
+                            try:
+                                journal = self._write_state(
+                                    journal_path,
+                                    journal,
+                                    JournalState.ROLLBACK_PENDING,
+                                    item_handle,
+                                )
+                                if self._child_exists(item_handle, "generated"):
+                                    self._mutate_remove_tree(
+                                        item_handle, handle.item_dir, "generated"
+                                    )
+                                self._mutate_rename(
+                                    item_handle, handle.item_dir, backup_name, "generated"
+                                )
+                                if not self._generated_validator(handle.item_dir / "generated"):
+                                    raise ValueError("restored backup failed validation")
+                                self._write_state(
+                                    journal_path,
+                                    journal,
+                                    JournalState.ROLLBACK_COMPLETED,
+                                    item_handle,
+                                )
+                            except (OSError, RuntimeError, ValueError, PipelineError) as rollback:
+                                with suppress(PipelineError):
+                                    self._write_state(
+                                        journal_path,
+                                        journal,
+                                        JournalState.ROLLBACK_FAILED,
+                                        item_handle,
+                                    )
+                                raise _error(
+                                    ErrorCode.TRANSACTION_ROLLBACK_FAILED,
+                                    "Generated output promotion and rollback both failed.",
+                                    "Retain the transaction evidence for manual recovery.",
+                                    retryable=False,
+                                ) from rollback
+                        raise _error(
+                            ErrorCode.TRANSACTION_PROMOTION_FAILED,
+                            "Generated output promotion failed.",
+                            "Recover the recorded transaction before retrying.",
+                            retryable=True,
+                        ) from exc
+        return PromotionResult()
+
+    def inspect_recovery(
+        self, item_dir: Path, lock: LockIdentity
+    ) -> RecoveryInspection:
+        self._verify_lock(lock)
+        expected_parent = lock.vault.resolve(strict=True) / "_items"
+        if item_dir.absolute().parent != expected_parent:
+            raise self._state_error("Recovery item does not belong to the locked Vault.")
+        if not item_dir.exists():
+            return RecoveryInspection(
+                item_dir=item_dir,
+                journal_state=None,
+                requires_source_check=False,
+                has_unique_backup=False,
+                safe_action=RecoveryAction.NO_ACTION,
+            )
+        with ParentDirectoryHandle.open(lock.vault) as vault_handle:  # noqa: SIM117
+            with vault_handle.open_child("_items") as items_handle:
+                with items_handle.open_child(item_dir.name) as item_handle:
+                    self._verify_parent_handle(
+                        item_handle, item_dir, ErrorCode.TRANSACTION_STATE_MISMATCH
+                    )
+                    names = item_handle.list_names()
+                    if ".transaction.json" not in names:
+                        return RecoveryInspection(
+                            item_dir=item_dir,
+                            journal_state=None,
+                            requires_source_check=False,
+                            has_unique_backup=False,
+                            safe_action=RecoveryAction.NO_ACTION,
+                        )
+                    journal_bytes = item_handle.read_bytes(".transaction.json")
+                    try:
+                        journal = Journal.model_validate_json(journal_bytes)
+                    except ValueError as exc:
+                        raise _error(
+                            ErrorCode.TRANSACTION_JOURNAL_INVALID,
+                            "Transaction journal is invalid.",
+                            "Retain the item for manual recovery.",
+                            retryable=False,
+                        ) from exc
+                    if not self._valid_evidence_name(journal.recovery_evidence):
+                        raise _error(
+                            ErrorCode.TRANSACTION_JOURNAL_INVALID,
+                            "Transaction recovery evidence reference is invalid.",
+                            "Retain the item for manual recovery.",
+                            retryable=False,
+                        )
+                    if (
+                        journal.recovery_evidence is not None
+                        and journal.recovery_evidence not in names
+                    ):
+                        raise self._state_error("Referenced recovery evidence is missing.")
+                    staging_names = tuple(n for n in names if n.startswith(".staging-"))
+                    backup_names = tuple(n for n in names if n.startswith(".backup-"))
+                    if len(staging_names) > 1 or len(backup_names) > 1:
+                        raise self._state_error("Multiple transaction directories exist.")
+                    if staging_names and staging_names[0] != journal.staging_dir:
+                        raise self._state_error("Staging directory does not match journal run.")
+                    if backup_names and backup_names[0] != journal.backup_dir:
+                        raise self._state_error("Backup directory does not match journal run.")
+                    if journal.staging_dir != f".staging-{journal.run_id}":
+                        raise self._state_error("Journal staging directory does not match run.")
+                    expected_backup = (
+                        f".backup-{journal.run_id}" if journal.had_previous_generated else None
+                    )
+                    if journal.backup_dir != expected_backup:
+                        raise self._state_error("Journal backup directory does not match run.")
+                    generated_exists = "generated" in names
+                    staging_exists = journal.staging_dir in names
+                    backup_exists = journal.backup_dir in names if journal.backup_dir else False
+                    generated_valid = generated_exists and self._generated_validator(
+                        item_dir / "generated"
+                    )
+                    identity_names = tuple(
+                        name
+                        for name in names
+                        if name == "generated"
+                        or name == ".transaction.json"
+                        or name.startswith(".staging-")
+                        or name.startswith(".backup-")
+                        or (
+                            name.startswith(".transaction.")
+                            and name.endswith(".json")
+                        )
+                    )
+                    try:
+                        child_identities = tuple(
+                            (name, item_handle.child_identity(name))
+                            for name in identity_names
+                        )
+                    except OSError as exc:
+                        raise self._state_error(
+                            "Transaction child identity changed during inspection."
+                        ) from exc
+                    requires_source = (
+                        journal.state is JournalState.COMPLETED
+                        and not generated_valid
+                        and not backup_exists
+                        and not staging_exists
+                    )
+                    safe_action = self._classify_recovery(
+                        journal,
+                        generated_exists,
+                        generated_valid,
+                        staging_exists,
+                        backup_exists,
+                    )
+                    signature = hashlib.sha256(
+                        journal_bytes
+                        + b"\0"
+                        + repr(child_identities).encode("utf-8")
+                        + b"\0"
+                        + str(generated_valid).encode("ascii")
+                    ).hexdigest()
+                    return RecoveryInspection(
+                        item_dir=item_dir,
+                        journal_state=journal.state,
+                        requires_source_check=requires_source,
+                        source_required_reason=(
+                            ErrorCode.COMPLETED_OUTPUT_INVALID.value
+                            if requires_source
+                            else None
+                        ),
+                        has_unique_backup=backup_exists,
+                        safe_action=safe_action,
+                        journal_run_id=journal.run_id,
+                        operation=journal.operation,
+                        staging_dir=journal.staging_dir,
+                        backup_dir=journal.backup_dir,
+                        had_previous_generated=journal.had_previous_generated,
+                        recovery_evidence=journal.recovery_evidence,
+                        generated_exists=generated_exists,
+                        generated_valid=generated_valid,
+                        staging_exists=staging_exists,
+                        backup_exists=backup_exists,
+                        filesystem_signature=signature,
+                        child_identities=child_identities,
+                    )
+
+    def apply_recovery(
+        self,
+        inspection: RecoveryInspection,
+        source: RecoverySourceContext | None,
+        lock: LockIdentity,
+    ) -> RecoveryResult:
+        self._verify_lock(lock)
+        if inspection.journal_state is None:
+            return RecoveryResult(action=RecoveryAction.NO_ACTION)
+        current = self.inspect_recovery(inspection.item_dir, lock)
+        if current != inspection:
+            raise self._state_error("Transaction changed between inspection and recovery.")
+        if inspection.requires_source_check and source is None:
+            raise self._state_error("Recovery source context is required.")
+        item_dir = inspection.item_dir
+        with ParentDirectoryHandle.open(lock.vault) as vault_handle:  # noqa: SIM117
+            with vault_handle.open_child("_items") as items_handle:
+                with items_handle.open_child(item_dir.name) as item_handle:
+                    self._recovery_expected = dict(inspection.child_identities)
+                    self._verify_active_recovery_identities(item_handle)
+                    journal = self._read_journal(item_dir / ".transaction.json", item_handle)
+                    state = journal.state
+                    if state is JournalState.ROLLBACK_FAILED:
+                        return RecoveryResult(action=RecoveryAction.MANUAL_RECOVERY)
+                    if state is JournalState.COMPLETED:
+                        return self._recover_completed(
+                            item_handle, item_dir, journal, inspection, source
+                        )
+                    if state in {JournalState.STAGING_CREATED, JournalState.STAGING_VALIDATED}:
+                        if inspection.staging_exists:
+                            self._mutate_remove_tree(
+                                item_handle, item_dir, journal.staging_dir or ""
+                            )
+                        if state is JournalState.STAGING_CREATED:
+                            self._archive_journal(item_handle, item_dir, journal, "recovery")
+                        else:
+                            self._mutate_remove_file(item_handle, item_dir, ".transaction.json")
+                        return RecoveryResult(action=RecoveryAction.RESTART_CONVERSION)
+                    if state in {
+                        JournalState.BACKUP_MOVE_PENDING,
+                        JournalState.BACKUP_MOVED,
+                    }:
+                        if inspection.generated_exists and not inspection.backup_exists:
+                            if inspection.staging_exists:
+                                self._mutate_remove_tree(
+                                    item_handle, item_dir, journal.staging_dir or ""
+                                )
+                            self._mutate_remove_file(item_handle, item_dir, ".transaction.json")
+                            return RecoveryResult(action=RecoveryAction.RESTART_CONVERSION)
+                        if not inspection.generated_exists and inspection.backup_exists:
+                            self._restore_backup(item_handle, item_dir, journal, inspection)
+                            return RecoveryResult(action=RecoveryAction.RESTORE_BACKUP)
+                        raise self._state_error("Backup move state is inconsistent.")
+                    if state is JournalState.PROMOTION_PENDING:
+                        if inspection.generated_exists and not inspection.staging_exists:
+                            return self._recover_promoted(
+                                item_handle, item_dir, journal, inspection
+                            )
+                        if inspection.generated_exists and inspection.staging_exists:
+                            self._mutate_remove_tree(item_handle, item_dir, "generated")
+                        if inspection.backup_exists:
+                            self._restore_backup(item_handle, item_dir, journal, inspection)
+                            return RecoveryResult(action=RecoveryAction.RESTORE_BACKUP)
+                        if inspection.staging_exists:
+                            self._mutate_remove_tree(
+                                item_handle, item_dir, journal.staging_dir or ""
+                            )
+                        self._mutate_remove_file(item_handle, item_dir, ".transaction.json")
+                        return RecoveryResult(action=RecoveryAction.RESTART_CONVERSION)
+                    if state in {
+                        JournalState.PROMOTED,
+                        JournalState.BACKUP_CLEANUP_PENDING,
+                    }:
+                        return self._recover_promoted(item_handle, item_dir, journal, inspection)
+                    if state is JournalState.ROLLBACK_PENDING:
+                        if inspection.backup_exists:
+                            self._restore_backup(item_handle, item_dir, journal, inspection)
+                            return RecoveryResult(action=RecoveryAction.RESTORE_BACKUP)
+                        if inspection.generated_valid:
+                            journal = self._write_state(
+                                item_dir / ".transaction.json",
+                                journal,
+                                JournalState.ROLLBACK_COMPLETED,
+                                item_handle,
+                            )
+                            if inspection.staging_exists and journal.staging_dir:
+                                self._mutate_remove_tree(
+                                    item_handle, item_dir, journal.staging_dir
+                                )
+                            self._mutate_remove_file(
+                                item_handle, item_dir, ".transaction.json"
+                            )
+                            return RecoveryResult(
+                                action=RecoveryAction.RESTORE_BACKUP,
+                                warnings=(
+                                    WarningProblem(
+                                        code=WarningCode.RECOVERED_PREVIOUS_OUTPUT,
+                                        message="The applied rollback was completed.",
+                                        suggestion="Retry the interrupted conversion.",
+                                    ),
+                                ),
+                            )
+                        else:
+                            self._write_state(
+                                item_dir / ".transaction.json",
+                                journal,
+                                JournalState.ROLLBACK_FAILED,
+                                item_handle,
+                            )
+                            return RecoveryResult(action=RecoveryAction.MANUAL_RECOVERY)
+                    if state is JournalState.ROLLBACK_COMPLETED:
+                        if not inspection.generated_valid:
+                            raise self._state_error("Restored generated output is invalid.")
+                        if inspection.staging_exists:
+                            self._mutate_remove_tree(
+                                item_handle, item_dir, journal.staging_dir or ""
+                            )
+                        self._mutate_remove_file(item_handle, item_dir, ".transaction.json")
+                        return RecoveryResult(
+                            action=RecoveryAction.RESTART_CONVERSION,
+                            warnings=(
+                                WarningProblem(
+                                    code=WarningCode.RECOVERED_PREVIOUS_OUTPUT,
+                                    message="The previous generated output was restored.",
+                                    suggestion="Retry the interrupted conversion.",
+                                ),
+                            ),
+                        )
+                    raise self._state_error("Transaction journal state is not recoverable.")
+
+
+    @staticmethod
+    def _classify_recovery(
+        journal: Journal,
+        generated: bool,
+        generated_valid: bool,
+        staging: bool,
+        backup: bool,
+    ) -> RecoveryAction:
+        state = journal.state
+        if state is JournalState.STAGING_CREATED:
+            if backup or journal.had_previous_generated != generated:
+                raise TransactionManager._state_error("Early transaction state is inconsistent.")
+            return RecoveryAction.RESTART_CONVERSION
+        if state is JournalState.STAGING_VALIDATED:
+            if backup or not staging or journal.had_previous_generated != generated:
+                raise TransactionManager._state_error("Validated staging state is inconsistent.")
+            return RecoveryAction.RESTART_CONVERSION
+        if state is JournalState.BACKUP_MOVE_PENDING:
+            if (
+                journal.had_previous_generated
+                and staging
+                and ((generated and not backup) or (backup and not generated))
+            ):
+                return (
+                    RecoveryAction.RESTORE_BACKUP
+                    if backup
+                    else RecoveryAction.RESTART_CONVERSION
+                )
+            raise TransactionManager._state_error("Backup move pending state is inconsistent.")
+        if state is JournalState.BACKUP_MOVED:
+            if journal.had_previous_generated and staging and backup and not generated:
+                return RecoveryAction.RESTORE_BACKUP
+            raise TransactionManager._state_error("Backup moved state is inconsistent.")
+        if state is JournalState.PROMOTION_PENDING:
+            if journal.had_previous_generated:
+                if not backup:
+                    raise TransactionManager._state_error(
+                        "Existing-output promotion has no matching backup."
+                    )
+                if generated and not staging:
+                    return RecoveryAction.VALIDATE_PROMOTED
+                if staging:
+                    return RecoveryAction.RESTORE_BACKUP
+                raise TransactionManager._state_error(
+                    "Existing-output promotion pending state is inconsistent."
+                )
+            if backup:
+                raise TransactionManager._state_error(
+                    "First promotion has an unexpected backup."
+                )
+            if generated and not staging:
+                return RecoveryAction.VALIDATE_PROMOTED
+            if staging:
+                return RecoveryAction.RESTART_CONVERSION
+            raise TransactionManager._state_error("Promotion pending state is inconsistent.")
+        if state is JournalState.PROMOTED:
+            if generated and not staging and (
+                journal.had_previous_generated or not backup
+            ):
+                return RecoveryAction.VALIDATE_PROMOTED
+            raise TransactionManager._state_error("Promoted state has no generated output.")
+        if state is JournalState.BACKUP_CLEANUP_PENDING:
+            if journal.had_previous_generated and generated and not staging:
+                return RecoveryAction.VALIDATE_PROMOTED
+            raise TransactionManager._state_error(
+                "Backup cleanup pending state is inconsistent."
+            )
+        if state is JournalState.ROLLBACK_PENDING:
+            if not journal.had_previous_generated:
+                raise TransactionManager._state_error(
+                    "First conversion cannot enter rollback pending."
+                )
+            if backup or (generated and generated_valid):
+                return RecoveryAction.RESTORE_BACKUP
+            return RecoveryAction.MANUAL_RECOVERY
+        if state is JournalState.ROLLBACK_COMPLETED:
+            if generated and generated_valid and not staging and not backup:
+                return RecoveryAction.RESTART_CONVERSION
+            raise TransactionManager._state_error("Rollback completed output is invalid.")
+        if state is JournalState.ROLLBACK_FAILED:
+            return RecoveryAction.MANUAL_RECOVERY
+        if state is JournalState.COMPLETED:
+            if generated_valid:
+                return RecoveryAction.VALIDATE_COMPLETED
+            if backup:
+                return RecoveryAction.MANUAL_RECOVERY
+            if staging:
+                raise TransactionManager._state_error(
+                    "Invalid completed output retains a staging directory."
+                )
+            return RecoveryAction.RESTART_CONVERSION
+        raise TransactionManager._state_error("Unknown transaction recovery state.")
+
+    def _recover_completed(
+        self,
+        item_handle: ParentDirectoryHandle,
+        item_dir: Path,
+        journal: Journal,
+        inspection: RecoveryInspection,
+        source: RecoverySourceContext | None,
+    ) -> RecoveryResult:
+        if inspection.generated_valid:
+            for name in (journal.staging_dir, journal.backup_dir):
+                if name and self._child_exists(item_handle, name):
+                    self._mutate_remove_tree(item_handle, item_dir, name)
+            self._complete_transaction(item_handle, item_dir, journal)
+            return RecoveryResult(action=RecoveryAction.VALIDATE_COMPLETED)
+        if inspection.backup_exists:
+            return RecoveryResult(action=RecoveryAction.MANUAL_RECOVERY)
+        if source is None or not source.accessible:
+            raise _error(
+                ErrorCode.TRANSACTION_RECOVERY_REQUIRED,
+                "Completed output is invalid and its source is unavailable.",
+                "Restore source access or recover the item manually.",
+                retryable=False,
+            )
+        self._archive_journal(item_handle, item_dir, journal, "completed-invalid")
+        return RecoveryResult(action=RecoveryAction.RESTART_CONVERSION)
+
+    def _recover_promoted(
+        self,
+        item_handle: ParentDirectoryHandle,
+        item_dir: Path,
+        journal: Journal,
+        inspection: RecoveryInspection,
+    ) -> RecoveryResult:
+        journal_path = item_dir / ".transaction.json"
+        if inspection.generated_valid:
+            backup_dir = journal.backup_dir
+            if inspection.backup_exists and backup_dir:
+                journal = self._write_state(
+                    journal_path, journal, JournalState.BACKUP_CLEANUP_PENDING, item_handle
+                )
+                self._mutate_remove_tree(item_handle, item_dir, backup_dir)
+            journal = self._write_state(journal_path, journal, JournalState.COMPLETED, item_handle)
+            self._complete_transaction(item_handle, item_dir, journal)
+            return RecoveryResult(action=RecoveryAction.VALIDATE_PROMOTED)
+        if inspection.backup_exists and journal.backup_dir:
+            self._restore_backup(item_handle, item_dir, journal, inspection)
+            return RecoveryResult(action=RecoveryAction.RESTORE_BACKUP)
+        if journal.had_previous_generated:
+            raise _error(
+                ErrorCode.TRANSACTION_RECOVERY_REQUIRED,
+                "Promoted output is invalid and the previous backup is unavailable.",
+                "Recover the item manually.",
+                retryable=False,
+            )
+        if inspection.generated_exists:
+            self._mutate_remove_tree(item_handle, item_dir, "generated")
+        self._mutate_remove_file(item_handle, item_dir, ".transaction.json")
+        return RecoveryResult(action=RecoveryAction.RESTART_CONVERSION)
+
+    def _restore_backup(
+        self,
+        item_handle: ParentDirectoryHandle,
+        item_dir: Path,
+        journal: Journal,
+        inspection: RecoveryInspection,
+    ) -> None:
+        backup = journal.backup_dir
+        if backup is None or not inspection.backup_exists:
+            raise self._state_error("A unique matching backup is required.")
+        journal_path = item_dir / ".transaction.json"
+        journal = self._write_state(
+            journal_path, journal, JournalState.ROLLBACK_PENDING, item_handle
+        )
+        if inspection.generated_exists and self._child_exists(item_handle, "generated"):
+            self._mutate_remove_tree(item_handle, item_dir, "generated")
+        self._mutate_rename(item_handle, item_dir, backup, "generated")
+        if not self._generated_validator(item_dir / "generated"):
+            self._write_state(journal_path, journal, JournalState.ROLLBACK_FAILED, item_handle)
+            raise _error(
+                ErrorCode.TRANSACTION_ROLLBACK_FAILED,
+                "The previous generated output could not be validated after restore.",
+                "Retain all transaction evidence for manual recovery.",
+                retryable=False,
+            )
+        journal = self._write_state(
+            journal_path, journal, JournalState.ROLLBACK_COMPLETED, item_handle
+        )
+        if inspection.staging_exists and journal.staging_dir:
+            self._mutate_remove_tree(item_handle, item_dir, journal.staging_dir)
+        self._mutate_remove_file(item_handle, item_dir, ".transaction.json")
+
+    def _archive_journal(
+        self,
+        item_handle: ParentDirectoryHandle,
+        item_dir: Path,
+        journal: Journal,
+        kind: str,
+    ) -> str:
+        evidence = f".transaction.{kind}-{journal.run_id}.json"
+        if self._child_exists(item_handle, evidence):
+            raise self._state_error("Recovery evidence already exists.")
+        self._mutate_rename(item_handle, item_dir, ".transaction.json", evidence)
+        return evidence
+
+    def _complete_transaction(
+        self,
+        item_handle: ParentDirectoryHandle,
+        item_dir: Path,
+        journal: Journal,
+    ) -> None:
+        evidence = journal.recovery_evidence
+        if not self._valid_evidence_name(evidence):
+            raise self._state_error("Journal recovery evidence name is invalid.")
+        self._mutate_remove_file(item_handle, item_dir, ".transaction.json")
+        if evidence is not None and self._child_exists(item_handle, evidence):
+            self._mutate_remove_file(item_handle, item_dir, evidence)
+
+    @staticmethod
+    def _valid_evidence_name(evidence: str | None) -> bool:
+        if evidence is None:
+            return True
+        return (
+            evidence == Path(evidence).name
+            and not any(separator in evidence for separator in ("/", "\\"))
+            and (
+                evidence.startswith(".transaction.recovery-")
+                or evidence.startswith(".transaction.completed-invalid-")
+            )
+            and evidence.endswith(".json")
+        )
+
+    def _write_state(
+        self,
+        path: Path,
+        journal: Journal,
+        state: JournalState,
+        item_handle: ParentDirectoryHandle,
+    ) -> Journal:
+        self._verify_active_recovery_identities(item_handle)
+        updated = journal.transition(state)
+        self._write_journal(
+            path,
+            updated,
+            parent_handle=item_handle,
+            replace=True,
+            path_change_code=ErrorCode.TRANSACTION_STATE_MISMATCH,
+        )
+        if self._recovery_expected:
+            self._recovery_expected[path.name] = item_handle.child_identity(path.name)
+        return updated
+
+    @staticmethod
+    def _require_journal_handle(
+        journal: Journal, handle: TransactionHandle, expected_state: JournalState
+    ) -> None:
+        if (
+            journal.run_id != handle.run_id
+            or journal.operation is not handle.operation
+            or journal.state is not expected_state
+            or journal.staging_dir != handle.staging_dir.name
+            or journal.had_previous_generated != handle.had_previous_generated
+            or journal.backup_dir
+            != (f".backup-{handle.run_id}" if handle.had_previous_generated else None)
+        ):
+            raise TransactionManager._state_error(
+                "Transaction handle does not match current journal."
+            )
+
+    @staticmethod
+    def _child_exists(item_handle: ParentDirectoryHandle, name: str) -> bool:
+        return name in item_handle.list_names()
+
+    def _mutate_rename(
+        self,
+        item_handle: ParentDirectoryHandle,
+        item_dir: Path,
+        source: str,
+        destination: str,
+    ) -> None:
+        self._verify_active_recovery_identities(item_handle)
+        item_handle.verify_path(item_dir)
+        item_handle.rename_child(source, destination)
+        item_handle.verify_path(item_dir)
+        self._recovery_expected.pop(source, None)
+        if self._recovery_expected:
+            self._recovery_expected[destination] = item_handle.child_identity(destination)
+
+    def _mutate_remove_tree(
+        self, item_handle: ParentDirectoryHandle, item_dir: Path, name: str
+    ) -> None:
+        self._verify_active_recovery_identities(item_handle)
+        item_handle.verify_path(item_dir)
+        item_handle.remove_tree(name)
+        item_handle.verify_path(item_dir)
+        self._recovery_expected.pop(name, None)
+
+    def _mutate_remove_file(
+        self, item_handle: ParentDirectoryHandle, item_dir: Path, name: str
+    ) -> None:
+        self._verify_active_recovery_identities(item_handle)
+        item_handle.verify_path(item_dir)
+        item_handle.remove_file(name)
+        item_handle.verify_path(item_dir)
+        self._recovery_expected.pop(name, None)
+
+    def _verify_active_recovery_identities(
+        self, item_handle: ParentDirectoryHandle
+    ) -> None:
+        try:
+            for name, expected in self._recovery_expected.items():
+                if item_handle.child_identity(name) != expected:
+                    raise OSError(errno.ESTALE, "transaction child identity changed")
+        except OSError as exc:
+            raise self._state_error(
+                "Transaction child identity changed before recovery mutation."
+            ) from exc
+
+    @staticmethod
+    def _validate_generated_output(generated_dir: Path) -> bool:
+        try:
+            from literature_pipeline.vault.generated_validator import GeneratedOutputValidator
+            from literature_pipeline.vault.manifest import ManifestStore
+
+            manifest = ManifestStore().load(generated_dir)
+            return GeneratedOutputValidator().validate(generated_dir, manifest).valid
+        except (OSError, RuntimeError, ValueError, PipelineError):
+            return False
+
     def _verify_lock(self, lock: LockIdentity) -> None:
         if lock.file_identity is None:
             raise self._ownership_error("Write lock has no file identity.")
         try:
-            lock_stat = lock.lock_path.lstat()
-            attributes = getattr(lock_stat, "st_file_attributes", 0)
-            if (
-                lock.lock_path.is_symlink()
-                or stat.S_ISLNK(lock_stat.st_mode)
-                or bool(attributes & 0x400)
-            ):
-                raise ValueError("lock path is a symbolic link or reparse point")
-            raw = lock.lock_path.read_bytes()
+            with ParentDirectoryHandle.open(lock.lock_path.parent) as lock_parent:
+                raw, native_identity = lock_parent.read_bytes_with_identity(
+                    lock.lock_path.name
+                )
             metadata = _LockMetadata.model_validate_json(raw)
-            actual_identity = self._file_identity(lock.lock_path)
+            native_token = ":".join(str(part) for part in native_identity)
+            legacy_identity = self._file_identity(lock.lock_path)
             lock_vault = lock.vault.absolute().resolve(strict=True)
             metadata_vault = Path(metadata.vault).absolute().resolve(strict=True)
         except (OSError, RuntimeError, ValueError) as exc:
@@ -256,7 +1008,7 @@ class TransactionManager:
             or metadata.run_id != lock.run_id
             or metadata.pid != lock.pid
             or metadata.process_started_at != lock.process_started_at.astimezone(UTC)
-            or actual_identity != lock.file_identity
+            or lock.file_identity not in {native_token, legacy_identity}
         ):
             raise self._ownership_error("Active write lock ownership does not match.")
 

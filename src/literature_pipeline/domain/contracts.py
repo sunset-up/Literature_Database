@@ -128,6 +128,18 @@ class RecoveryInspection(StrictModel):
     source_required_reason: str | None = None
     has_unique_backup: bool
     safe_action: RecoveryAction | None = None
+    journal_run_id: str | None = None
+    operation: TransactionOperation | None = None
+    staging_dir: str | None = None
+    backup_dir: str | None = None
+    had_previous_generated: bool = False
+    recovery_evidence: str | None = None
+    generated_exists: bool = False
+    generated_valid: bool = False
+    staging_exists: bool = False
+    backup_exists: bool = False
+    filesystem_signature: str | None = None
+    child_identities: tuple[tuple[str, tuple[int, ...]], ...] = ()
 
 
 class RecoverySourceContext(StrictModel):
@@ -191,6 +203,7 @@ class StaleLockClearResult(StrictModel):
                 ErrorCode.LOCK_METADATA_INVALID,
                 ErrorCode.PROCESS_IDENTITY_UNAVAILABLE,
                 ErrorCode.LOCK_CHANGED_DURING_CLEANUP,
+                ErrorCode.LOCK_CLEAR_FAILED,
             },
         }
         if self.code not in expected[self.status]:
