@@ -1797,7 +1797,7 @@ git commit -m "feat: adapt Marker and normalize markdown"
 - Create: `tests/unit/vault/test_paths.py`
 - Create: `tests/unit/vault/test_transaction_begin.py`
 
-- [ ] **Step 1: 写首次 item root、begin 顺序与失败测试**
+- [x] **Step 1: 写首次 item root、begin 顺序与失败测试**
 
 ```python
 def test_begin_creates_item_root_for_first_import(transaction_manager, vault, lock) -> None:
@@ -1837,13 +1837,13 @@ def test_begin_staging_mkdir_failure_keeps_recovery_evidence(transaction_manager
 
 同组测试还必须覆盖：空 item key、`.`、`..`、`../x`、含 `/`、含反斜杠、drive/绝对路径和不匹配 `^[23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8}$` 的 Zotero item key 均拒绝；`_items` 或其父路径为 symlink/junction/reparse escape；output root 不可写；item root mkdir 失败返回 `OUTPUT_ROOT_NOT_WRITABLE` 或 `PATH_OUTSIDE_VAULT`；journal 原子写失败保留安全空 item root、返回 `TRANSACTION_JOURNAL_WRITE_FAILED` 且不创建 staging；staging mkdir 失败保留 journal；已有活动 journal 拒绝 begin；空 item root 可由后续 begin 安全复用；run_id 与 `.staging-<run-id>` 一致；未持有正确锁时拒绝；`mark_staging_validated()` 从 `staging_created` 更新 journal，以及不同 run_id/operation/item_dir/staging_dir 的非当前 handle 不能更新 journal。
 
-- [ ] **Step 2: 运行测试并确认失败**
+- [x] **Step 2: 运行测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/vault/test_paths.py tests/unit/vault/test_transaction_begin.py -v`
 
 Expected: FAIL，最小 transaction 模块尚不存在。
 
-- [ ] **Step 3: 实现最小 begin 与 validated 状态**
+- [x] **Step 3: 实现最小 begin 与 validated 状态**
 
 ```python
 class TransactionManager:
@@ -1867,7 +1867,7 @@ class TransactionManager:
 
 `mark_staging_validated()` 重新验证磁盘锁、journal 与完整 handle identity，只允许当前 `staging_created` handle 原子更新为 `staging_validated`。本 Task 暂不实现 backup move、promotion、rollback、completed-invalid recovery 或完整恢复矩阵，这些保留到 Task 9。
 
-- [ ] **Step 4: 运行并提交最小事务启动**
+- [x] **Step 4: 运行并提交最小事务启动**
 
 ```powershell
 conda run -n literature_database python -m pytest tests/unit/vault/test_paths.py tests/unit/vault/test_transaction_begin.py -v

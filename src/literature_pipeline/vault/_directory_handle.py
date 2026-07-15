@@ -1,0 +1,572 @@
+from __future__ import annotations
+
+import errno
+import os
+import secrets
+from abc import ABC, abstractmethod
+from contextlib import suppress
+from pathlib import Path, PurePath
+
+
+def _validate_leaf(name: str) -> None:
+    if (
+        not name
+        or name in {".", ".."}
+        or PurePath(name).name != name
+        or "/" in name
+        or "\\" in name
+    ):
+        raise ValueError("handle-relative name must be a safe leaf")
+
+
+def _required_posix_flag(name: str) -> int:
+    value = getattr(os, name, None)
+    if not isinstance(value, int) or value == 0:
+        raise OSError(errno.ENOTSUP, f"required POSIX capability {name} is unavailable")
+    return value
+
+
+class _DirectoryBackend(ABC):
+    @abstractmethod
+    def mkdir_child(self, name: str, *, exist_ok: bool) -> _DirectoryBackend: ...
+
+    @abstractmethod
+    def open_child(self, name: str) -> _DirectoryBackend: ...
+
+    @abstractmethod
+    def atomic_replace_bytes(self, name: str, payload: bytes, *, replace: bool) -> None: ...
+
+    @abstractmethod
+    def read_bytes(self, name: str) -> bytes: ...
+
+    @abstractmethod
+    def identity(self) -> tuple[int, int]: ...
+
+    @abstractmethod
+    def close(self) -> None: ...
+
+
+class _PosixDirectoryBackend(_DirectoryBackend):
+    def __init__(self, descriptor: int) -> None:
+        self._descriptor = descriptor
+
+    @classmethod
+    def open(cls, path: Path) -> _PosixDirectoryBackend:
+        flags = (
+            os.O_RDONLY | _required_posix_flag("O_DIRECTORY") | _required_posix_flag("O_NOFOLLOW")
+        )
+        return cls(os.open(path, flags))
+
+    def mkdir_child(self, name: str, *, exist_ok: bool) -> _PosixDirectoryBackend:
+        try:
+            os.mkdir(name, dir_fd=self._descriptor)
+        except FileExistsError:
+            if not exist_ok:
+                raise
+        flags = (
+            os.O_RDONLY | _required_posix_flag("O_DIRECTORY") | _required_posix_flag("O_NOFOLLOW")
+        )
+        return _PosixDirectoryBackend(os.open(name, flags, dir_fd=self._descriptor))
+
+    def open_child(self, name: str) -> _PosixDirectoryBackend:
+        flags = (
+            os.O_RDONLY | _required_posix_flag("O_DIRECTORY") | _required_posix_flag("O_NOFOLLOW")
+        )
+        return _PosixDirectoryBackend(os.open(name, flags, dir_fd=self._descriptor))
+
+    def atomic_replace_bytes(self, name: str, payload: bytes, *, replace: bool) -> None:
+        temporary = f".{name}.{secrets.token_hex(8)}.tmp"
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _required_posix_flag("O_NOFOLLOW")
+        descriptor: int | None = None
+        try:
+            descriptor = os.open(temporary, flags, 0o600, dir_fd=self._descriptor)
+            view = memoryview(payload)
+            while view:
+                written = os.write(descriptor, view)
+                view = view[written:]
+            os.fsync(descriptor)
+            os.close(descriptor)
+            descriptor = None
+            if replace:
+                os.replace(
+                    temporary,
+                    name,
+                    src_dir_fd=self._descriptor,
+                    dst_dir_fd=self._descriptor,
+                )
+            else:
+                os.link(
+                    temporary,
+                    name,
+                    src_dir_fd=self._descriptor,
+                    dst_dir_fd=self._descriptor,
+                    follow_symlinks=False,
+                )
+                os.unlink(temporary, dir_fd=self._descriptor)
+            os.fsync(self._descriptor)
+        finally:
+            if descriptor is not None:
+                os.close(descriptor)
+            with suppress(FileNotFoundError):
+                os.unlink(temporary, dir_fd=self._descriptor)
+
+    def read_bytes(self, name: str) -> bytes:
+        flags = os.O_RDONLY | _required_posix_flag("O_NOFOLLOW")
+        descriptor = os.open(name, flags, dir_fd=self._descriptor)
+        try:
+            chunks: list[bytes] = []
+            while chunk := os.read(descriptor, 65536):
+                chunks.append(chunk)
+            return b"".join(chunks)
+        finally:
+            os.close(descriptor)
+
+    def identity(self) -> tuple[int, int]:
+        value = os.fstat(self._descriptor)
+        return (value.st_dev, value.st_ino)
+
+    def close(self) -> None:
+        os.close(self._descriptor)
+
+
+if os.name == "nt":
+    import ctypes
+    from ctypes import wintypes
+
+    _INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+    _GENERIC_READ = 0x80000000
+    _GENERIC_WRITE = 0x40000000
+    _DELETE = 0x00010000
+    _SYNCHRONIZE = 0x00100000
+    _FILE_READ_ATTRIBUTES = 0x00000080
+    _FILE_READ_DATA = 0x00000001
+    _FILE_WRITE_ATTRIBUTES = 0x00000100
+    _FILE_WRITE_DATA = 0x00000002
+    _FILE_ADD_FILE = 0x00000002
+    _FILE_ADD_SUBDIRECTORY = 0x00000004
+    _FILE_LIST_DIRECTORY = 0x00000001
+    _FILE_SHARE_ALL = 0x7
+    _OPEN_EXISTING = 3
+    _FILE_ATTRIBUTE_NORMAL = 0x80
+    _FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+    _FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
+    _FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
+    _FILE_CREATE = 2
+    _FILE_OPEN = 1
+    _FILE_OPEN_IF = 3
+    _FILE_DIRECTORY_FILE = 0x1
+    _FILE_SYNCHRONOUS_IO_NONALERT = 0x20
+    _FILE_NON_DIRECTORY_FILE = 0x40
+    _FILE_OPEN_REPARSE_POINT = 0x00200000
+    _OBJ_CASE_INSENSITIVE = 0x40
+    _OBJ_DONT_REPARSE = 0x1000
+    _FILE_RENAME_INFORMATION = 10
+    _FILE_RENAME_INFORMATION_EX = 65
+    _FILE_DISPOSITION_INFORMATION = 13
+    _FILE_RENAME_REPLACE_IF_EXISTS = 0x1
+    _FILE_RENAME_POSIX_SEMANTICS = 0x2
+
+    class _UnicodeString(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.USHORT),
+            ("MaximumLength", wintypes.USHORT),
+            ("Buffer", wintypes.LPWSTR),
+        ]
+
+    class _ObjectAttributes(ctypes.Structure):
+        _fields_ = [
+            ("Length", wintypes.ULONG),
+            ("RootDirectory", wintypes.HANDLE),
+            ("ObjectName", ctypes.POINTER(_UnicodeString)),
+            ("Attributes", wintypes.ULONG),
+            ("SecurityDescriptor", wintypes.LPVOID),
+            ("SecurityQualityOfService", wintypes.LPVOID),
+        ]
+
+    class _IoStatusBlock(ctypes.Structure):
+        _fields_ = [("Status", ctypes.c_void_p), ("Information", ctypes.c_size_t)]
+
+    class _ByHandleFileInformation(ctypes.Structure):
+        _fields_ = [
+            ("dwFileAttributes", wintypes.DWORD),
+            ("ftCreationTime", wintypes.FILETIME),
+            ("ftLastAccessTime", wintypes.FILETIME),
+            ("ftLastWriteTime", wintypes.FILETIME),
+            ("dwVolumeSerialNumber", wintypes.DWORD),
+            ("nFileSizeHigh", wintypes.DWORD),
+            ("nFileSizeLow", wintypes.DWORD),
+            ("nNumberOfLinks", wintypes.DWORD),
+            ("nFileIndexHigh", wintypes.DWORD),
+            ("nFileIndexLow", wintypes.DWORD),
+        ]
+
+    class _FileRenameInfo(ctypes.Structure):
+        _fields_ = [
+            ("ReplaceIfExists", ctypes.c_ubyte),
+            ("RootDirectory", wintypes.HANDLE),
+            ("FileNameLength", wintypes.DWORD),
+            ("FileName", ctypes.c_wchar * 1),
+        ]
+
+    class _FileRenameInfoEx(ctypes.Structure):
+        _fields_ = [
+            ("Flags", wintypes.DWORD),
+            ("RootDirectory", wintypes.HANDLE),
+            ("FileNameLength", wintypes.DWORD),
+            ("FileName", ctypes.c_wchar * 1),
+        ]
+
+    class _FileDispositionInfo(ctypes.Structure):
+        _fields_ = [("DeleteFile", ctypes.c_ubyte)]
+
+    _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    _ntdll = ctypes.WinDLL("ntdll")
+    _kernel32.CreateFileW.argtypes = [
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.HANDLE,
+    ]
+    _kernel32.CreateFileW.restype = wintypes.HANDLE
+    _kernel32.GetFileInformationByHandle.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(_ByHandleFileInformation),
+    ]
+    _kernel32.GetFileInformationByHandle.restype = wintypes.BOOL
+    _kernel32.WriteFile.argtypes = [
+        wintypes.HANDLE,
+        wintypes.LPCVOID,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        wintypes.LPVOID,
+    ]
+    _kernel32.WriteFile.restype = wintypes.BOOL
+    _kernel32.ReadFile.argtypes = [
+        wintypes.HANDLE,
+        wintypes.LPVOID,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+        wintypes.LPVOID,
+    ]
+    _kernel32.ReadFile.restype = wintypes.BOOL
+    _kernel32.FlushFileBuffers.argtypes = [wintypes.HANDLE]
+    _kernel32.FlushFileBuffers.restype = wintypes.BOOL
+    _kernel32.ReOpenFile.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        wintypes.DWORD,
+    ]
+    _kernel32.ReOpenFile.restype = wintypes.HANDLE
+    _kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    _kernel32.CloseHandle.restype = wintypes.BOOL
+    _ntdll.NtCreateFile.argtypes = [
+        ctypes.POINTER(wintypes.HANDLE),
+        wintypes.ULONG,
+        ctypes.POINTER(_ObjectAttributes),
+        ctypes.POINTER(_IoStatusBlock),
+        wintypes.LPVOID,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.ULONG,
+        wintypes.LPVOID,
+        wintypes.ULONG,
+    ]
+    _ntdll.NtCreateFile.restype = wintypes.LONG
+    _ntdll.NtSetInformationFile.argtypes = [
+        wintypes.HANDLE,
+        ctypes.POINTER(_IoStatusBlock),
+        wintypes.LPVOID,
+        wintypes.ULONG,
+        wintypes.ULONG,
+    ]
+    _ntdll.NtSetInformationFile.restype = wintypes.LONG
+    _ntdll.RtlNtStatusToDosError.argtypes = [wintypes.ULONG]
+    _ntdll.RtlNtStatusToDosError.restype = wintypes.ULONG
+
+    def _raise_last_error(message: str) -> None:
+        raise OSError(ctypes.get_last_error(), message)
+
+    def _raise_ntstatus(status: int, message: str) -> None:
+        error = int(_ntdll.RtlNtStatusToDosError(status & 0xFFFFFFFF))
+        raise OSError(error, f"{message} (NTSTATUS=0x{status & 0xFFFFFFFF:08X})")
+
+    class _WindowsDirectoryBackend(_DirectoryBackend):
+        def __init__(self, handle: int) -> None:
+            self._handle = handle
+
+        @classmethod
+        def open(cls, path: Path) -> _WindowsDirectoryBackend:
+            handle = _kernel32.CreateFileW(
+                str(path),
+                _FILE_LIST_DIRECTORY
+                | _FILE_ADD_FILE
+                | _FILE_ADD_SUBDIRECTORY
+                | _FILE_READ_ATTRIBUTES
+                | _SYNCHRONIZE,
+                _FILE_SHARE_ALL,
+                None,
+                _OPEN_EXISTING,
+                _FILE_FLAG_BACKUP_SEMANTICS | _FILE_FLAG_OPEN_REPARSE_POINT,
+                None,
+            )
+            if handle == _INVALID_HANDLE_VALUE:
+                _raise_last_error("could not open directory handle")
+            value = int(handle)
+            try:
+                information = _ByHandleFileInformation()
+                if not _kernel32.GetFileInformationByHandle(
+                    wintypes.HANDLE(value), ctypes.byref(information)
+                ):
+                    _raise_last_error("could not inspect directory handle")
+                if information.dwFileAttributes & _FILE_ATTRIBUTE_REPARSE_POINT:
+                    raise OSError("directory handle targets a reparse point")
+                return cls(value)
+            except BaseException:
+                _kernel32.CloseHandle(wintypes.HANDLE(value))
+                raise
+
+        def _create_relative(
+            self,
+            name: str,
+            *,
+            directory: bool,
+            disposition: int,
+            readable: bool = False,
+        ) -> int:
+            _validate_leaf(name)
+            name_buffer = ctypes.create_unicode_buffer(name)
+            encoded_length = len(name.encode("utf-16-le"))
+            unicode_name = _UnicodeString(
+                encoded_length,
+                encoded_length + 2,
+                ctypes.cast(name_buffer, wintypes.LPWSTR),
+            )
+            attributes = _ObjectAttributes(
+                ctypes.sizeof(_ObjectAttributes),
+                self._handle,
+                ctypes.pointer(unicode_name),
+                _OBJ_CASE_INSENSITIVE | _OBJ_DONT_REPARSE,
+                None,
+                None,
+            )
+            io_status = _IoStatusBlock()
+            result = wintypes.HANDLE()
+            desired = _SYNCHRONIZE | _FILE_READ_ATTRIBUTES | _FILE_WRITE_ATTRIBUTES | _DELETE
+            options = _FILE_SYNCHRONOUS_IO_NONALERT | _FILE_OPEN_REPARSE_POINT
+            if directory:
+                desired |= _FILE_LIST_DIRECTORY | _FILE_ADD_FILE | _FILE_ADD_SUBDIRECTORY
+                options |= _FILE_DIRECTORY_FILE
+            else:
+                desired |= _FILE_READ_DATA if readable else _FILE_WRITE_DATA
+                options |= _FILE_NON_DIRECTORY_FILE
+            status = int(
+                _ntdll.NtCreateFile(
+                    ctypes.byref(result),
+                    desired,
+                    ctypes.byref(attributes),
+                    ctypes.byref(io_status),
+                    None,
+                    _FILE_ATTRIBUTE_NORMAL,
+                    _FILE_SHARE_ALL,
+                    disposition,
+                    options,
+                    None,
+                    0,
+                )
+            )
+            if status < 0:
+                _raise_ntstatus(status, "handle-relative create failed")
+            assert result.value is not None
+            return int(result.value)
+
+        def mkdir_child(self, name: str, *, exist_ok: bool) -> _WindowsDirectoryBackend:
+            disposition = _FILE_OPEN_IF if exist_ok else _FILE_CREATE
+            return _WindowsDirectoryBackend(
+                self._create_relative(name, directory=True, disposition=disposition)
+            )
+
+        def open_child(self, name: str) -> _WindowsDirectoryBackend:
+            return _WindowsDirectoryBackend(
+                self._create_relative(name, directory=True, disposition=_FILE_OPEN)
+            )
+
+        def atomic_replace_bytes(self, name: str, payload: bytes, *, replace: bool) -> None:
+            _validate_leaf(name)
+            temporary = f".{name}.{secrets.token_hex(8)}.tmp"
+            handle = self._create_relative(temporary, directory=False, disposition=_FILE_CREATE)
+            try:
+                written = wintypes.DWORD()
+                data = ctypes.create_string_buffer(payload)
+                if not _kernel32.WriteFile(
+                    wintypes.HANDLE(handle),
+                    data,
+                    len(payload),
+                    ctypes.byref(written),
+                    None,
+                ) or written.value != len(payload):
+                    _raise_last_error("journal temporary write failed")
+                if not _kernel32.FlushFileBuffers(wintypes.HANDLE(handle)):
+                    _raise_last_error("journal temporary flush failed")
+                rename_handle = _kernel32.ReOpenFile(
+                    wintypes.HANDLE(handle),
+                    _DELETE | _FILE_WRITE_ATTRIBUTES | _SYNCHRONIZE,
+                    _FILE_SHARE_ALL,
+                    _FILE_FLAG_OPEN_REPARSE_POINT,
+                )
+                if rename_handle == _INVALID_HANDLE_VALUE:
+                    _raise_last_error("journal temporary reopen failed")
+                assert rename_handle is not None
+                old_handle = handle
+                handle = int(rename_handle)
+                self._close_native_handle(old_handle, "journal temporary close failed")
+                self._rename_relative(handle, name, replace=replace)
+            except BaseException as primary:
+                try:
+                    self._delete_on_close(handle)
+                except BaseException as cleanup:
+                    primary.add_note(f"temporary cleanup failed: {cleanup}")
+                try:
+                    self._close_native_handle(handle, "journal temporary close failed")
+                except BaseException as close_error:
+                    primary.add_note(f"temporary handle close failed: {close_error}")
+                raise
+            else:
+                self._close_native_handle(handle, "journal temporary close failed")
+
+        @staticmethod
+        def _close_native_handle(handle: int, message: str) -> None:
+            if not _kernel32.CloseHandle(wintypes.HANDLE(handle)):
+                _raise_last_error(message)
+
+        @staticmethod
+        def _delete_on_close(handle: int) -> None:
+            information = _FileDispositionInfo(1)
+            io_status = _IoStatusBlock()
+            status = int(
+                _ntdll.NtSetInformationFile(
+                    wintypes.HANDLE(handle),
+                    ctypes.byref(io_status),
+                    ctypes.byref(information),
+                    ctypes.sizeof(information),
+                    _FILE_DISPOSITION_INFORMATION,
+                )
+            )
+            if status < 0:
+                _raise_ntstatus(status, "journal temporary cleanup failed")
+
+        def _rename_relative(self, handle: int, name: str, *, replace: bool) -> None:
+            encoded = name.encode("utf-16-le")
+            offset = _FileRenameInfoEx.FileName.offset
+            size = max(ctypes.sizeof(_FileRenameInfoEx), offset + len(encoded))
+            buffer = ctypes.create_string_buffer(size)
+            information = ctypes.cast(buffer, ctypes.POINTER(_FileRenameInfoEx)).contents
+            information.Flags = _FILE_RENAME_POSIX_SEMANTICS
+            if replace:
+                information.Flags |= _FILE_RENAME_REPLACE_IF_EXISTS
+            information.RootDirectory = None
+            information.FileNameLength = len(encoded)
+            ctypes.memmove(ctypes.addressof(buffer) + offset, encoded, len(encoded))
+            io_status = _IoStatusBlock()
+            status = int(
+                _ntdll.NtSetInformationFile(
+                    wintypes.HANDLE(handle),
+                    ctypes.byref(io_status),
+                    ctypes.byref(buffer),
+                    size,
+                    _FILE_RENAME_INFORMATION_EX,
+                )
+            )
+            if status < 0:
+                _raise_ntstatus(status, "handle-relative journal replace failed")
+
+        def read_bytes(self, name: str) -> bytes:
+            _validate_leaf(name)
+            handle = self._create_relative(
+                name, directory=False, disposition=_FILE_OPEN, readable=True
+            )
+            try:
+                chunks: list[bytes] = []
+                while True:
+                    buffer = ctypes.create_string_buffer(65536)
+                    read = wintypes.DWORD()
+                    if not _kernel32.ReadFile(
+                        wintypes.HANDLE(handle),
+                        buffer,
+                        len(buffer),
+                        ctypes.byref(read),
+                        None,
+                    ):
+                        _raise_last_error("handle-relative read failed")
+                    if read.value == 0:
+                        return b"".join(chunks)
+                    chunks.append(buffer.raw[: read.value])
+            finally:
+                _kernel32.CloseHandle(wintypes.HANDLE(handle))
+
+        def identity(self) -> tuple[int, int]:
+            information = _ByHandleFileInformation()
+            if not _kernel32.GetFileInformationByHandle(
+                wintypes.HANDLE(self._handle), ctypes.byref(information)
+            ):
+                _raise_last_error("could not inspect directory handle identity")
+            file_index = (information.nFileIndexHigh << 32) | information.nFileIndexLow
+            return (information.dwVolumeSerialNumber, file_index)
+
+        def close(self) -> None:
+            if self._handle:
+                if not _kernel32.CloseHandle(wintypes.HANDLE(self._handle)):
+                    _raise_last_error("directory handle close failed")
+                self._handle = 0
+
+
+class ParentDirectoryHandle:
+    def __init__(self, backend: _DirectoryBackend) -> None:
+        self._backend = backend
+
+    @classmethod
+    def open(cls, path: Path) -> ParentDirectoryHandle:
+        if os.name == "nt":
+            result = cls(_WindowsDirectoryBackend.open(path))
+        else:
+            result = cls(_PosixDirectoryBackend.open(path))
+        try:
+            result.verify_path(path)
+        except BaseException:
+            result.close()
+            raise
+        return result
+
+    def mkdir_child(self, name: str, *, exist_ok: bool) -> ParentDirectoryHandle:
+        _validate_leaf(name)
+        return ParentDirectoryHandle(self._backend.mkdir_child(name, exist_ok=exist_ok))
+
+    def open_child(self, name: str) -> ParentDirectoryHandle:
+        _validate_leaf(name)
+        return ParentDirectoryHandle(self._backend.open_child(name))
+
+    def atomic_replace_bytes(self, name: str, payload: bytes, *, replace: bool = True) -> None:
+        _validate_leaf(name)
+        self._backend.atomic_replace_bytes(name, payload, replace=replace)
+
+    def read_bytes(self, name: str) -> bytes:
+        _validate_leaf(name)
+        return self._backend.read_bytes(name)
+
+    def verify_path(self, path: Path) -> None:
+        value = path.stat(follow_symlinks=False)
+        if (value.st_dev, value.st_ino) != self._backend.identity():
+            raise OSError("directory pathname no longer identifies the open parent handle")
+
+    def close(self) -> None:
+        self._backend.close()
+
+    def __enter__(self) -> ParentDirectoryHandle:
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self.close()
