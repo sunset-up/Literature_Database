@@ -5,6 +5,7 @@ import os
 import secrets
 import stat
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path, PurePath
 
@@ -70,7 +71,14 @@ class _DirectoryBackend(ABC):
     def open_child(self, name: str) -> _DirectoryBackend: ...
 
     @abstractmethod
-    def atomic_replace_bytes(self, name: str, payload: bytes, *, replace: bool) -> None: ...
+    def atomic_replace_bytes(
+        self,
+        name: str,
+        payload: bytes,
+        *,
+        replace: bool,
+        pre_publish: Callable[[], None] | None,
+    ) -> None: ...
 
     @abstractmethod
     def read_bytes(self, name: str) -> bytes: ...
@@ -131,7 +139,14 @@ class _PosixDirectoryBackend(_DirectoryBackend):
         )
         return _PosixDirectoryBackend(os.open(name, flags, dir_fd=self._descriptor))
 
-    def atomic_replace_bytes(self, name: str, payload: bytes, *, replace: bool) -> None:
+    def atomic_replace_bytes(
+        self,
+        name: str,
+        payload: bytes,
+        *,
+        replace: bool,
+        pre_publish: Callable[[], None] | None,
+    ) -> None:
         temporary = f".{name}.{secrets.token_hex(8)}.tmp"
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | _required_posix_flag("O_NOFOLLOW")
         descriptor: int | None = None
@@ -144,6 +159,8 @@ class _PosixDirectoryBackend(_DirectoryBackend):
             os.fsync(descriptor)
             os.close(descriptor)
             descriptor = None
+            if pre_publish is not None:
+                pre_publish()
             if replace:
                 os.replace(
                     temporary,
@@ -579,7 +596,14 @@ if os.name == "nt":
                 self._create_relative(name, directory=True, disposition=_FILE_OPEN)
             )
 
-        def atomic_replace_bytes(self, name: str, payload: bytes, *, replace: bool) -> None:
+        def atomic_replace_bytes(
+            self,
+            name: str,
+            payload: bytes,
+            *,
+            replace: bool,
+            pre_publish: Callable[[], None] | None,
+        ) -> None:
             _validate_leaf(name)
             temporary = f".{name}.{secrets.token_hex(8)}.tmp"
             handle = self._create_relative(temporary, directory=False, disposition=_FILE_CREATE)
@@ -596,6 +620,8 @@ if os.name == "nt":
                     _raise_last_error("journal temporary write failed")
                 if not _kernel32.FlushFileBuffers(wintypes.HANDLE(handle)):
                     _raise_last_error("journal temporary flush failed")
+                if pre_publish is not None:
+                    pre_publish()
                 rename_handle = _kernel32.ReOpenFile(
                     wintypes.HANDLE(handle),
                     _DELETE | _FILE_WRITE_ATTRIBUTES | _SYNCHRONIZE,
@@ -889,9 +915,18 @@ class ParentDirectoryHandle:
         _validate_leaf(name)
         return ParentDirectoryHandle(self._backend.open_child(name))
 
-    def atomic_replace_bytes(self, name: str, payload: bytes, *, replace: bool = True) -> None:
+    def atomic_replace_bytes(
+        self,
+        name: str,
+        payload: bytes,
+        *,
+        replace: bool = True,
+        pre_publish: Callable[[], None] | None = None,
+    ) -> None:
         _validate_leaf(name)
-        self._backend.atomic_replace_bytes(name, payload, replace=replace)
+        self._backend.atomic_replace_bytes(
+            name, payload, replace=replace, pre_publish=pre_publish
+        )
 
     def read_bytes(self, name: str) -> bytes:
         _validate_leaf(name)

@@ -2079,7 +2079,7 @@ git commit -m "feat: add locking and crash-safe transaction recovery"
 
 本 Task 只集成 Task 8 已实现的 `MetadataSynchronizer`、`VaultExporter` 和 `GeneratedOutputValidator`，不得重新实现其基础逻辑；职责限于 notes 首次初始化/删除后不重建、notes warning 合并，以及 metadata refresh 的完整 transaction integration。
 
-- [ ] **Step 1: 写 notes 所有权测试**
+- [x] **Step 1: 写 notes 所有权测试**
 
 ```python
 from literature_pipeline.vault.notes import initialize_notes_after_commit
@@ -2103,19 +2103,19 @@ def test_deleted_notes_are_not_recreated_by_automatic_flow(tmp_path, lock_identi
     assert not (item / "notes.md").exists()
 ```
 
-- [ ] **Step 2: 固定 notes 历史状态规则**
+- [x] **Step 2: 固定 notes 历史状态规则**
 
 `initialize_notes_after_commit()` 返回 `NotesInitializationResult`。`had_historical_success_manifest` 在新事务前计算：当前有效 success manifest、唯一有效 backup 或当前 recovery evidence 任一存在即为 true。自动 notes 初始化只在 `full_conversion_committed and not had_historical_success_manifest and not notes_path.exists()` 时执行。创建使用排他模式；失败返回 `created=False` 和 `NOTES_INITIALIZATION_FAILED` warning，不改变已提交 generated。metadata refresh、force 重转和 verify 不调用自动初始化；`init-notes` 是唯一显式重建入口。
 
-- [ ] **Step 3: 补齐八种 notes 测试**
+- [x] **Step 3: 补齐八种 notes 测试**
 
 覆盖首次成功创建、创建失败但转换成功、用户编辑后 force 不覆盖、用户删除后普通转换/metadata refresh/force 均不重建、`init-notes` 显式创建、已有 notes 时 `init-notes` 不覆盖。
 
-- [ ] **Step 4: 验证 metadata-only 完整事务**
+- [x] **Step 4: 验证 metadata-only 完整事务**
 
 集成测试通过 MetadataSynchronizer 生成 PreparedOutput，随后执行 `TransactionManager.begin(vault, item_key, ...)` -> `VaultExporter.write_staging(handle, ...)` -> `GeneratedOutputValidator.validate()` -> `mark_staging_validated()` -> `promote(handle)`；将 metadata、validator、promotion 和 notes warnings 经 `merge_warnings()` 合并。断言 body bytes 和 assets 不变、`converted_at` 不变、`metadata_refreshed_at` 更新、旧 generated 在失败时恢复、notes/derived hash 不变。
 
-- [ ] **Step 5: 运行并提交 Task 10**
+- [x] **Step 5: 运行并提交 Task 10**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/vault/test_notes.py tests/integration/vault/test_metadata_transaction.py -v`
 
