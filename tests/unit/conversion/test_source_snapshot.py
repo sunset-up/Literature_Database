@@ -1,3 +1,4 @@
+import hashlib
 import os
 from pathlib import Path
 
@@ -141,3 +142,60 @@ def test_same_size_and_mtime_can_still_have_different_hash(tmp_path: Path) -> No
     two = snapshot_source_pdf(second, identity(second))
     assert (one.size, one.mtime_ns) == (two.size, two.mtime_ns)
     assert one.sha256 != two.sha256
+
+
+def test_snapshot_writes_stable_copy_from_same_read(tmp_path: Path) -> None:
+    pdf = tmp_path / "paper.pdf"
+    content = b"%PDF-stable-copy-content"
+    pdf.write_bytes(content)
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    stable_copy = workdir / "source.pdf"
+
+    result = snapshot_source_pdf(pdf, identity(pdf), stable_copy=stable_copy)
+
+    assert stable_copy.read_bytes() == content
+    assert result.sha256 == hashlib.sha256(stable_copy.read_bytes()).hexdigest()
+
+
+def test_stable_copy_target_must_be_directly_inside_existing_workdir(
+    tmp_path: Path,
+) -> None:
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(b"%PDF-content")
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+
+    with pytest.raises(ValueError, match="stable copy"):
+        snapshot_source_pdf(
+            pdf,
+            identity(pdf),
+            stable_copy=workdir / "nested" / "source.pdf",
+        )
+
+    assert not (workdir / "nested").exists()
+
+
+def test_failed_stable_copy_leaves_no_partial_or_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(b"%PDF-content")
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    stable_copy = workdir / "source.pdf"
+    original_replace = source_snapshot_module.os.replace
+
+    def fail_replace(source: Path | str, target: Path | str) -> None:
+        if Path(target) == stable_copy:
+            raise OSError("replace failed")
+        original_replace(source, target)
+
+    monkeypatch.setattr(source_snapshot_module.os, "replace", fail_replace)
+
+    with pytest.raises(PipelineError) as exc_info:
+        snapshot_source_pdf(pdf, identity(pdf), stable_copy=stable_copy)
+
+    assert exc_info.value.problem.code == ErrorCode.PDF_ATTACHMENT_NOT_ACCESSIBLE
+    assert not stable_copy.exists()
+    assert list(workdir.iterdir()) == []

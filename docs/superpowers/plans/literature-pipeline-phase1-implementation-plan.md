@@ -2135,7 +2135,7 @@ git commit -m "feat: preserve notes and metadata body ownership"
 - Create: `tests/unit/conversion/test_orchestrator.py`
 - Create: `tests/integration/conversion/test_conversion_flow.py`
 
-- [ ] **Step 1: 写增量决策、显式 refresh 和 Marker 失败测试**
+- [x] **Step 1: 写增量决策、显式 refresh 和 Marker 失败测试**
 
 使用 fake repository、resolver、converter、OutputBuilder、VaultExporter、transaction 和 manifest store：首次转换断言 converter 收到 item workdir；相同 source/converter/output 断言 skip；自动 metadata-only 决策不调用 Marker；显式 `refresh_metadata()` 不调用 Marker且不自动回退 full conversion；Marker 抛 `PipelineError` 时旧 generated hash 不变。另构造单项同时产生 `PDF_METADATA_MISMATCH`、`EXTERNAL_ASSET_REFERENCE`、`ORPHAN_ASSET_FOUND`、`BACKUP_CLEANUP_PENDING`、`NOTES_INITIALIZATION_FAILED`，断言去重后按来源顺序进入 item terminal，summary 计入 `succeeded_with_warnings`。
 
@@ -2151,7 +2151,7 @@ def test_matching_fingerprints_skip_without_marker(orchestrator, converter, lock
     converter.convert.assert_not_called()
 ```
 
-- [ ] **Step 2: 实现纯协调流程**
+- [x] **Step 2: 实现纯协调流程**
 
 `convert_one()` 固定执行：验证 lock -> inspect recovery -> 必要时 `_resolve_recovery_source()` -> apply recovery -> 补齐 metadata/attachment/source snapshot -> converter identity -> manifest/output validation -> decision。full 分支必须先在系统 workdir 完成 Marker convert 与 `OutputBuilder.prepare()`，仅在准备写 Vault 时 begin transaction；metadata 分支也先完成 `MetadataSynchronizer.prepare()`，再使用同一 begin/write/validate/mark/promote 链。Orchestrator 不拼 YAML、不重命名图片、不执行底层 rename/unlink、不发现 Marker 模型目录。所有测试调用 `convert_one()` 都必须显式传入 `tmp_path / "run-workdir" / item_key`，workdir 不得改成 optional。
 
@@ -2204,7 +2204,7 @@ def _resolve_recovery_source(
 
 `_full_conversion()` 固定调用顺序：`converter.convert(source_path, workdir)` -> `OutputBuilder.prepare()` -> `TransactionManager.begin(request.vault, request.item_key, ..., FULL_CONVERSION)` -> `write_staging(handle, ...)` -> `GeneratedOutputValidator.validate(handle.staging_dir, prepared.manifest)` -> `mark_staging_validated()` -> `promote(handle)` -> notes initialization。Marker 或 OutputBuilder 失败时不得存在 journal/staging；begin 后失败才按事务恢复。最终 warnings 只通过 `merge_warnings()` 按 recovery、attachment、output normalization、generated validation、promotion、notes、startup/logging 顺序合并；external-image allow warning 由 output normalization 进入 item terminal。任何 begin 后失败不得丢弃已创建的 journal/staging evidence。
 
-- [ ] **Step 3: 完整实现显式 refresh-metadata**
+- [x] **Step 3: 完整实现显式 refresh-metadata**
 
 ```python
 def refresh_metadata(self, request: RefreshRequest, lock: LockIdentity) -> ItemOutcome:
@@ -2253,13 +2253,13 @@ def refresh_metadata(self, request: RefreshRequest, lock: LockIdentity) -> ItemO
 
 显式 refresh 固定先 recovery、再检查 generated，不调用 `converter.identity()` 或 `converter.convert()`，也不自动回退 full conversion。测试构造 `journal=backup_moved + generated absent + backup/staging present`，断言先恢复旧 generated 后完成 metadata refresh，而非返回 `GENERATED_OUTPUT_NOT_FOUND`。成功时 body bytes 与 `converted_at` 不变，更新 `metadata_refreshed_at` 和 metadata fingerprint，并使用完整 begin/staging/validated/promotion 事务。
 
-- [ ] **Step 4: 完成核心集成场景**
+- [x] **Step 4: 完成核心集成场景**
 
 自动测试完整转换、重复 skip 前重新 snapshot、相同 size/mtime 不同内容重转、单次 snapshot 不重复读取 PDF、自动 metadata-only、显式 refresh 正常与 backup_moved recovery、generated 缺失、manifest/frontmatter/body 损坏、source 不可访问、attachment identity 变化、Marker mock 断言未调用、八类 converter 字段变化、article/asset/symlink 损坏、warning 聚合和 release 前 item terminal 保留。输出损坏不得 skip。
 
 `ConversionOrchestrator.__init__()` 接收 `startup_warnings: tuple[WarningProblem, ...]`，由 composition root 传入日志 retention/初始化产生的 warnings；所有 item 通过 `merge_warnings` 在最后一组聚合它们。配置集成用例从环境构造真实 Settings/container：自定义 `output_root` 改变 item 输出位置；Marker options 改变 converter fingerprint；`allow_external_images=false` 使 HTTP image 阻塞而 true 产生 warning；Zotero DB/data 指向 fixture；日志轮换值传入 logging setup。由此证明插件暴露的每个 Phase 1 设置都会作用于 Python 运行时。
 
-- [ ] **Step 5: 运行并提交 Task 11**
+- [x] **Step 5: 运行并提交 Task 11**
 
 Run:
 

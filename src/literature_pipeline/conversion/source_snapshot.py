@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import os
+import stat
+import tempfile
 from contextlib import suppress
 from pathlib import Path
+from typing import BinaryIO
 
 from literature_pipeline.domain.errors import ErrorCode, ErrorProblem, PipelineError
 from literature_pipeline.domain.models import SelectedAttachment, SourceFileIdentity, SourceSnapshot
@@ -65,6 +68,39 @@ def _sha256_handle(descriptor: int) -> str:
     return digest.hexdigest()
 
 
+def _sha256_and_copy_handle(descriptor: int, destination: BinaryIO) -> str:
+    digest = hashlib.sha256()
+    signature = os.read(descriptor, 5)
+    if signature != b"%PDF-":
+        raise _invalid_pdf()
+    digest.update(signature)
+    destination.write(signature)
+    while chunk := os.read(descriptor, 1024 * 1024):
+        digest.update(chunk)
+        destination.write(chunk)
+    destination.flush()
+    os.fsync(destination.fileno())
+    return digest.hexdigest()
+
+
+def _validate_stable_copy(path: Path) -> Path:
+    target = path.absolute()
+    if target.name != "source.pdf":
+        raise ValueError("stable copy must use the fixed source.pdf name")
+    try:
+        parent = target.parent.resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("stable copy workdir must already exist") from exc
+    if parent != target.parent:
+        raise ValueError("stable copy must be directly inside its canonical workdir")
+    if os.path.lexists(target):
+        value = target.lstat()
+        attributes = getattr(value, "st_file_attributes", 0)
+        if stat.S_ISLNK(value.st_mode) or bool(attributes & 0x400):
+            raise ValueError("stable copy target must not be a link or reparse point")
+    return target
+
+
 def _same_file_core(left: SourceFileIdentity, right: SourceFileIdentity) -> bool:
     return (left.device, left.inode) == (right.device, right.inode)
 
@@ -72,6 +108,8 @@ def _same_file_core(left: SourceFileIdentity, right: SourceFileIdentity) -> bool
 def snapshot_source_pdf(
     path: Path,
     expected: SourceFileIdentity | SelectedAttachment,
+    *,
+    stable_copy: Path | None = None,
 ) -> SourceSnapshot:
     expected_identity = (
         expected.source_identity if isinstance(expected, SelectedAttachment) else expected
@@ -79,10 +117,15 @@ def snapshot_source_pdf(
     source_path = expected.source_path if isinstance(expected, SelectedAttachment) else path
     if source_path != path:
         raise _not_accessible("Source PDF path differs from the validated attachment.")
+    copy_target = _validate_stable_copy(stable_copy) if stable_copy is not None else None
+    if copy_target is not None and copy_target == path.absolute():
+        raise ValueError("stable copy must differ from the source PDF")
     initial_identity = expected_identity
     retry_identity = expected_identity
     for attempt in range(2):
         descriptor: int | None = None
+        copy_stream: BinaryIO | None = None
+        temporary_copy: Path | None = None
         try:
             path_before = stat_identity(path)
             if not _same_file_core(path_before, initial_identity):
@@ -104,7 +147,17 @@ def snapshot_source_pdf(
                     retry_identity = current
                     continue
                 break
-            digest = _sha256_handle(descriptor)
+            if copy_target is None:
+                digest = _sha256_handle(descriptor)
+            else:
+                copy_descriptor, temporary_name = tempfile.mkstemp(
+                    dir=copy_target.parent, prefix=".source.", suffix=".tmp"
+                )
+                temporary_copy = Path(temporary_name)
+                copy_stream = os.fdopen(copy_descriptor, "wb")
+                digest = _sha256_and_copy_handle(descriptor, copy_stream)
+                copy_stream.close()
+                copy_stream = None
             handle_after = _handle_identity(descriptor)
             path_after = stat_identity(path)
             if not (
@@ -113,6 +166,10 @@ def snapshot_source_pdf(
             ):
                 raise _not_accessible("Source PDF was replaced while it was being read.")
             if handle_before == handle_after == path_after:
+                if copy_target is not None:
+                    assert temporary_copy is not None
+                    os.replace(temporary_copy, copy_target)
+                    temporary_copy = None
                 return SourceSnapshot(
                     size=handle_after.size,
                     mtime_ns=handle_after.mtime_ns,
@@ -127,6 +184,12 @@ def snapshot_source_pdf(
         except OSError as exc:
             raise _not_accessible("Source PDF is not accessible.") from exc
         finally:
+            if copy_stream is not None:
+                with suppress(OSError):
+                    copy_stream.close()
+            if temporary_copy is not None:
+                with suppress(OSError):
+                    temporary_copy.unlink()
             if descriptor is not None:
                 with suppress(OSError):
                     os.close(descriptor)
