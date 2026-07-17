@@ -136,32 +136,35 @@ class Verifier:
         vault = self._vault_for(item_dir)
         lock = lock_service.acquire(vault, self._run_id(), "verify --repair")
         try:
-            snapshot = self._inspect(item_dir, lock)
-            decision, error = self._repair_decision(item_dir, snapshot)
-            if error is not None or decision is RepairDecision.REPORT_ONLY:
-                result = VerificationResult(
-                    valid=False if error is not None else self._snapshot_valid(snapshot),
-                    decision=RepairDecision.REPORT_ONLY,
-                    error=error,
-                    warnings=snapshot.warnings,
-                )
-            else:
-                repair_warnings = self._execute_repair(decision, item_dir, lock)
-                warnings = snapshot.warnings + repair_warnings
-                if decision is RepairDecision.DETERMINISTIC_RECOVERY:
-                    result = self._after_recovery(item_dir, lock, warnings)
-                else:
-                    result = VerificationResult(
-                        valid=True,
-                        decision=decision,
-                        warnings=warnings,
-                    )
+            result = self.verify_with_lock(item_dir, lock)
         finally:
             release = lock_service.release(lock)
             if not release.released:
                 assert release.error is not None
                 raise PipelineError(release.error)
         return result
+
+    def verify_with_lock(
+        self, item_dir: Path, lock: LockIdentity
+    ) -> VerificationResult:
+        snapshot = self._inspect(item_dir, lock)
+        decision, error = self._repair_decision(item_dir, snapshot)
+        if error is not None or decision is RepairDecision.REPORT_ONLY:
+            return VerificationResult(
+                valid=False if error is not None else self._snapshot_valid(snapshot),
+                decision=RepairDecision.REPORT_ONLY,
+                error=error,
+                warnings=snapshot.warnings,
+            )
+        repair_warnings = self._execute_repair(decision, item_dir, lock)
+        warnings = snapshot.warnings + repair_warnings
+        if decision is RepairDecision.DETERMINISTIC_RECOVERY:
+            return self._after_recovery(item_dir, lock, warnings)
+        return VerificationResult(
+            valid=True,
+            decision=decision,
+            warnings=warnings,
+        )
 
     def _inspect(
         self, item_dir: Path, lock: LockIdentity | None

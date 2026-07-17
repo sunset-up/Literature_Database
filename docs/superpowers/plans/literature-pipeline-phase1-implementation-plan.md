@@ -2400,7 +2400,7 @@ git commit -m "feat: add safe diagnostics and repair"
 - Create: `tests/support/entrypoint_probe.py`
 - Create: `tests/integration/cli/test_task_commands.py`
 
-- [ ] **Step 1: 写查询命令 JSON 测试**
+- [x] **Step 1: 写查询命令 JSON 测试**
 
 ```python
 import json
@@ -2440,7 +2440,7 @@ def test_invalid_cursor_returns_stable_json_error() -> None:
     assert json.loads(stdout)["error"]["code"] == "INVALID_CURSOR"
 ```
 
-- [ ] **Step 2: 写长任务 JSONL 测试**
+- [x] **Step 2: 写长任务 JSONL 测试**
 
 ```python
 def test_convert_emits_single_item_terminal_and_run_terminal(monkeypatch, fake_container, tmp_path) -> None:
@@ -2456,19 +2456,19 @@ def test_convert_emits_single_item_terminal_and_run_terminal(monkeypatch, fake_c
     assert rows[-1]["event"] == "run_completed"
 ```
 
-- [ ] **Step 3: 写真实入口 subprocess 错误协议测试**
+- [x] **Step 3: 写真实入口 subprocess 错误协议测试**
 
 `tests/unit/cli/test_run_cli.py` 直接调用 `run_cli(args, ProtocolOutput(StringIO()), run_context)`；`tests/integration/cli/test_entrypoints.py` 用 `subprocess.run()` 分别启动 `literature-pipeline` 和 `sys.executable -m literature_pipeline`。三种路径参数化覆盖缺少 `--vault`、未知参数、非法整数、损坏 request file、query `PipelineError`、task `PipelineError` 和 unexpected exception；`run_cli()` 与两个真实入口必须得到相同 exit code 和等价 payload，且 stdout 不含 usage/traceback。裸 CliRunner app 调用不得用于证明参数解析错误经过 main wrapper。
 
 `tests/support/entrypoint_probe.py` 只允许从 repository test root 加载：它先把 composition root 的一个依赖替换为抛 `RuntimeError("probe")` 的函数，再通过 `runpy.run_module("literature_pipeline", run_name="__main__")` 进入同一个包级 `main()`；subprocess 断言输出 `INTERNAL_ERROR` 且 traceback 只在脱敏日志/stderr。该 probe 不注册 console script，不增加生产 CLI 参数或环境开关。
 
-- [ ] **Step 4: 运行 CLI 测试并确认失败**
+- [x] **Step 4: 运行 CLI 测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/cli tests/integration/cli -v`
 
 Expected: FAIL，CLI app 尚不存在。
 
-- [ ] **Step 5: 实现显式 app 和命令模块**
+- [x] **Step 5: 实现显式 app 和命令模块**
 
 `app.py` 抽出生产与测试共用入口：
 
@@ -2571,7 +2571,7 @@ if __name__ == "__main__":
 
 composition root 捕获 `pydantic.ValidationError` 并转换为 `PipelineError(INVALID_REQUEST)`，message 只包含字段级摘要，不回显密钥或完整本机路径。由此 CLI 正常错误路径只处理 PipelineError；unexpected fallback 仅用于编程缺陷和未预见第三方异常。
 
-- [ ] **Step 6: 注册全部命令和参数**
+- [x] **Step 6: 注册全部命令和参数**
 
 必须实现：
 
@@ -2591,7 +2591,7 @@ clean-temp --vault
 
 参数错误集成测试覆盖：缺少 `--vault`、`verify --all` 与 `--item-key` 同时出现、rehash 未配 full、batch JSON 语法/schema 错误、attachment key、cursor、limit 越界和未知参数。CliRunner 只用于 callback 参数绑定、成功路径、Typer command 注册、`--help` 和 `--version`；参数解析错误协议优先测试 `run_cli()` 与 subprocess。额外测试临时重定向 Python stdout 和 fd 1，断言正常查询、正常 JSONL、PipelineError、INTERNAL_ERROR 与参数解析错误仍写入同一个原 stdout 协议 stream，且 `ProtocolOutput` 关闭后不能重复写。每次 operational command 都断言 stdout 可按查询 JSON或逐行 JSONL 解析，不含 usage/traceback。
 
-- [ ] **Step 7: 验证批量 workdir、计数和锁释放**
+- [x] **Step 7: 验证批量 workdir、计数和锁释放**
 
 集成测试覆盖：每个写命令以及 `verify --repair` 开始时只获取一次 Vault lock。convert/convert-batch 获取锁后创建一个 run TempWorkdir，为每项创建独立 item marker dir 并传给 orchestrator；同一 container/MarkerAdapter 顺序处理 batch，单项失败后继续。命令在 finally 中先尽力清理 run workdir，再 release lock；workdir 清理失败加入 logging/startup warnings 或留给 clean-temp，不改变已产生的 item terminal。`refresh-metadata` 不创建 Marker workdir。全部 item terminal 后 release；release 成功才发 `run_completed`。五类 summary 由 item warnings 是否为空决定，release 失败最终只发 `run_failed`。
 
@@ -2607,7 +2607,7 @@ conda run -n literature_database python -m literature_pipeline --version
 
 Expected: 测试通过；console script 与 `python -m literature_pipeline` 的 help、version 和 operational command 行为等价并列出九个命令。`--help`、`--version` 和 shell completion 明确断言人类可读文本；其余命令 stdout 严格为 JSON/JSONL。文档、插件和生产 subprocess 不再使用旧的内部 CLI module 路径。
 
-- [ ] **Step 8: 提交 CLI**
+- [x] **Step 8: 提交 CLI**
 
 ```powershell
 git add src/literature_pipeline/__main__.py src/literature_pipeline/cli tests/unit/cli tests/integration/cli tests/support/entrypoint_probe.py

@@ -1,1 +1,1 @@
-"""CLI composition package; command surfaces are added in Task 13."""
+"""Command-line composition and protocol entry points."""

@@ -9,9 +9,10 @@ import tempfile
 from collections.abc import Callable, Iterator, Mapping, MutableMapping
 from contextlib import contextmanager, suppress
 from importlib.metadata import version
-from pathlib import Path
-from typing import Any, cast
+from pathlib import Path, PurePosixPath, PureWindowsPath
+from typing import Any, ClassVar, cast
 
+import platformdirs
 from PIL import Image
 
 from literature_pipeline.conversion.model_fingerprint import ModelFingerprintCache
@@ -47,8 +48,67 @@ def _canonical(value: object) -> bytes:
 
 
 class MarkerRuntimeInspector:
-    def __init__(self, cache_resolver: Callable[[str, str], Path | None] | None = None) -> None:
+    REQUIRED_CACHE_ROOTS: ClassVar[Mapping[str, Path]] = {
+        "layout_model": Path("layout/2025_09_23"),
+        "recognition_model": Path("text_recognition/2025_09_23"),
+        "table_rec_model": Path("table_recognition/2025_02_18"),
+        "detection_model": Path("text_detection/2025_05_07"),
+        "ocr_error_model": Path("ocr_error_detection/2025_02_18"),
+    }
+
+    def __init__(
+        self,
+        cache_resolver: Callable[[str, str], Path | None] | None = None,
+        *,
+        model_cache_root: Path | None = None,
+    ) -> None:
         self._cache_resolver = cache_resolver or self._resolve_huggingface_snapshot
+        self._model_cache_root = model_cache_root or (
+            Path(platformdirs.user_cache_path("datalab")) / "models"
+        )
+
+    def cached_model_roots(self) -> tuple[ModelRoot, ...] | None:
+        roots: list[ModelRoot] = []
+        for root_id, relative in self.REQUIRED_CACHE_ROOTS.items():
+            root = self._model_cache_root / relative
+            if not self._complete_s3_cache_root(root):
+                return None
+            roots.append(ModelRoot(root_id=root_id, path=root.resolve(strict=True)))
+        return tuple(roots)
+
+    @staticmethod
+    def _complete_s3_cache_root(root: Path) -> bool:
+        try:
+            resolved = root.resolve(strict=True)
+            manifest_path = resolved / "manifest.json"
+            payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if not isinstance(payload, dict):
+                return False
+            files = payload.get("files")
+            if not isinstance(files, list) or not files:
+                return False
+            names: set[str] = set()
+            for value in files:
+                if not isinstance(value, str) or not value or "\\" in value:
+                    return False
+                relative = PurePosixPath(value)
+                if (
+                    relative.is_absolute()
+                    or PureWindowsPath(value).is_absolute()
+                    or any(part in {"", ".", ".."} for part in relative.parts)
+                ):
+                    return False
+                target = resolved.joinpath(*relative.parts)
+                if target.resolve(strict=True).parent != resolved and not target.resolve(
+                    strict=True
+                ).is_relative_to(resolved):
+                    return False
+                if not target.is_file() or target.stat().st_size <= 0:
+                    return False
+                names.add(relative.as_posix())
+            return {"config.json", "model.safetensors"}.issubset(names)
+        except (OSError, RuntimeError, UnicodeError, ValueError, json.JSONDecodeError):
+            return False
 
     def describe(
         self,
@@ -305,6 +365,16 @@ class MarkerAdapter:
             external_image_policy=self._external_image_policy,
         )
         return self._identity
+
+    def runtime_descriptor(self) -> MarkerRuntimeDescriptor:
+        self._load_runtime()
+        if self._runtime_descriptor is None:
+            raise _error(
+                ErrorCode.MODEL_IDENTITY_UNAVAILABLE,
+                "Marker model identity is unavailable.",
+                "Run the Marker compatibility diagnostic.",
+            )
+        return self._runtime_descriptor
 
     def convert(self, pdf_path: Path, workdir: Path) -> MarkerResult:
         self._load_runtime()

@@ -113,6 +113,31 @@ class Manifest(StrictModel):
         return normalized.isoformat().replace("+00:00", "Z")
 
 
+class LegacyManifestV0(StrictModel):
+    schema_version: Literal[0]
+    pipeline_version: str
+    item: ManifestItem
+    source: SourceSnapshot
+    metadata: ManifestMetadata
+    converter: ConverterManifest
+    outputs: ManifestOutputs
+    status: Literal["success"]
+    converted_at: datetime
+    metadata_refreshed_at: datetime | None = None
+
+    @field_validator("converted_at", "metadata_refreshed_at")
+    @classmethod
+    def validate_timestamp(cls, value: datetime | None) -> datetime | None:
+        if value is not None and (value.tzinfo is None or value.utcoffset() is None):
+            raise ValueError("legacy manifest timestamps must be timezone-aware")
+        return None if value is None else value.astimezone(UTC).replace(microsecond=0)
+
+    def migrate(self) -> Manifest:
+        payload = self.model_dump(mode="python")
+        payload["schema_version"] = 1
+        return Manifest.model_validate(payload)
+
+
 class IncrementalDecision(StrEnum):
     FULL_CONVERSION = "full_conversion"
     METADATA_REFRESH = "metadata_refresh"

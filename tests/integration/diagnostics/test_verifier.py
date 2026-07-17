@@ -7,7 +7,13 @@ from literature_pipeline.diagnostics.verifier import (
     VerificationSnapshot,
     Verifier,
 )
-from literature_pipeline.domain.contracts import LockIdentity, ReleaseResult
+from literature_pipeline.domain.contracts import (
+    LockIdentity,
+    RecoveryAction,
+    RecoveryInspection,
+    RecoveryResult,
+    ReleaseResult,
+)
 from literature_pipeline.domain.errors import ErrorCode
 
 
@@ -118,6 +124,55 @@ def test_safe_manifest_migration_precedes_other_repairs(tmp_path: Path) -> None:
 
     assert result.decision is RepairDecision.MIGRATE_MANIFEST
     repair.assert_called_once_with(RepairDecision.MIGRATE_MANIFEST, tmp_path, identity)
+
+
+def test_verify_with_existing_lock_never_acquires_or_releases(mocker, tmp_path: Path) -> None:
+    identity = mocker.sentinel.identity
+    write_lock = mocker.Mock()
+    repair = mocker.Mock()
+    verifier = Verifier(
+        inspector=lambda _path: _snapshot(article_hash_matches=False),
+        source_available=lambda _path: True,
+        repair=repair,
+        write_lock=write_lock,
+    )
+
+    result = verifier.verify_with_lock(tmp_path, identity)
+
+    assert result.decision is RepairDecision.METADATA_REFRESH
+    repair.assert_called_once_with(RepairDecision.METADATA_REFRESH, tmp_path, identity)
+    write_lock.acquire.assert_not_called()
+    write_lock.release.assert_not_called()
+
+
+def test_verify_with_existing_lock_executes_deterministic_recovery(
+    mocker, tmp_path: Path
+) -> None:
+    identity = mocker.sentinel.identity
+    transactions = mocker.Mock()
+    transactions.inspect_recovery.return_value = RecoveryInspection(
+        item_dir=tmp_path,
+        journal_state=None,
+        requires_source_check=False,
+        has_unique_backup=True,
+        safe_action=RecoveryAction.RESTORE_BACKUP,
+    )
+    transactions.apply_recovery.return_value = RecoveryResult(
+        action=RecoveryAction.RESTORE_BACKUP
+    )
+    snapshots = iter([_snapshot(recovery_required=True), _snapshot()])
+    verifier = Verifier(
+        inspector=lambda _path: next(snapshots),
+        transactions=transactions,
+    )
+
+    result = verifier.verify_with_lock(tmp_path, identity)
+
+    assert result.valid
+    transactions.inspect_recovery.assert_called_once_with(tmp_path, identity)
+    transactions.apply_recovery.assert_called_once_with(
+        transactions.inspect_recovery.return_value, None, identity
+    )
 
 
 def test_invalid_journal_and_multiple_backups_are_report_only(tmp_path: Path) -> None:
