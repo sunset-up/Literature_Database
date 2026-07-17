@@ -2630,7 +2630,7 @@ git commit -m "feat: expose pipeline CLI commands"
 - Create: `obsidian-plugin/tests/cli-client.test.ts`
 - Create: `obsidian-plugin/tests/request-file-manager.test.ts`
 
-- [ ] **Step 1: 创建插件构建配置**
+- [x] **Step 1: 创建插件构建配置**
 
 `manifest.json`：
 
@@ -2673,7 +2673,7 @@ git commit -m "feat: expose pipeline CLI commands"
 
 `tsconfig.json` 目标 ES2022，启用 `strict`、`noUncheckedIndexedAccess` 和 Node types；esbuild 将 `obsidian`、`electron` 标为 external，输出 `main.js`。
 
-- [ ] **Step 2: 写 Zod 协议失败测试**
+- [x] **Step 2: 写 Zod 协议失败测试**
 
 ```typescript
 import { describe, expect, it } from "vitest";
@@ -2711,7 +2711,7 @@ type ProtocolState = {
 
 除单行 Zod schema 外，测试必须通过 `ProtocolState` 验证完整流：正常单项、正常 batch；run_id 改变；sequence 2 后直接 4；第一条不是 run_started；item terminal 无 item_started；double item terminal；run terminal 后事件；两个 run terminal；active item 未结束却 run_completed。任何拒绝均返回稳定的插件协议错误，不把部分流当成成功。
 
-- [ ] **Step 3: 写无 shell 进程客户端测试**
+- [x] **Step 3: 写无 shell 进程客户端测试**
 
 ```typescript
 import { EventEmitter } from "node:events";
@@ -2780,7 +2780,7 @@ describe("CliClient", () => {
 });
 ```
 
-- [ ] **Step 4: 安装 npm 依赖并确认测试失败**
+- [x] **Step 4: 安装 npm 依赖并确认测试失败**
 
 Run:
 
@@ -2792,7 +2792,7 @@ npm test
 
 Expected: FAIL，protocol 和 client 模块不存在；生成并提交 `package-lock.json`。
 
-- [ ] **Step 5: 实现 Zod 联合、查询客户端和流式任务客户端**
+- [x] **Step 5: 实现 Zod 联合、查询客户端和流式任务客户端**
 
 `protocol.ts` 对七种 event 建立严格 schema，并新增 `ListItemsResponse`、`InspectItemResponse`、`DoctorResponse`、`QueryErrorResponse` 的 Zod schema；字段、nullable/optional 和 stored/linked 枚举必须与 Python 查询模型一致。`WireTimestamp` 使用只接受 `YYYY-MM-DDTHH:MM:SSZ` 的精确正则并 refinement 校验真实 calendar/time，拒绝 offset 与小数秒。`DoctorResponse` refinement 强制 `ok === checks.every(check => check.ok)`，包括空 checks。`WarningProblem.retryable` 是必填 boolean。`run_completed` 使用以 `result_kind` 为 discriminator 的严格 `ItemRunCompleted | CleanTempRunCompleted` union：item schema 不包含 `details`，clean-temp schema 要求 `details`，禁止 nullable-details 通用 schema 和多余字段。每个 `runTask` 创建独立 `ProtocolState`：首条必须是 run_started；锁定 run_id；`expectedSequence` 从 1 严格逐条加一；`activeItems`/`terminalItems` 验证 item 生命周期；run terminal 只能出现一次；run_completed 时 activeItems 必须为空；run terminal 后拒绝任何事件。`cli-client.ts` 使用 `child_process.spawn(executable, args, {shell: false, windowsHide: true, env})`；`runTask` 按换行缓冲 stdout，逐行 parse + Zod validate + protocol state transition；`runQuery` 收集完整 stdout，trim 前后空白后只接受一个 JSON document并用命令对应 schema 校验。stderr 只进入日志回调。
 
@@ -2840,7 +2840,7 @@ export function buildPipelineEnvironment(base: NodeJS.ProcessEnv, settings: Plug
 
 `runQuery` 测试覆盖 list-items 正常分页与 cursor 传递、inspect-item 多附件、doctor 正常与查询错误、前后空白、两个 JSON document、普通文本污染、非零退出但带结构化错误、schema 不匹配；非零退出时优先解析 `QueryErrorResponse`，stderr 不参与结果解析。`runTask` 状态机测试覆盖正常单项、正常 batch、正常 run_failed、run_id 改变、sequence 重复/跳号、第一条非 run_started、item terminal 无 start、double item terminal、terminal missing、双 run terminal、terminal 后事件、active item 未结束却 completed、损坏 JSON、stdout 普通文本、stderr 隔离、非零退出且已有/没有 terminal。`dispose()` 终止所有活动 child；插件 `onunload()` 必须调用它并使 UI `running=false`。
 
-- [ ] **Step 6: 实现 batch request file 生命周期**
+- [x] **Step 6: 实现 batch request file 生命周期**
 
 ```typescript
 type BatchRequestItem = {
@@ -2858,7 +2858,7 @@ class RequestFileManager {
 
 测试覆盖中文/空格 temp 路径、写完后才 spawn、spawn 失败清理、任务中途失败清理、插件卸载清理和清理失败不改变任务结果。
 
-- [ ] **Step 7: 运行插件测试和构建**
+- [x] **Step 7: 运行插件测试和构建**
 
 Run:
 
@@ -2870,7 +2870,7 @@ npm run build
 
 Expected: Vitest 通过；TypeScript 0 errors；生成 `obsidian-plugin/main.js`。
 
-- [ ] **Step 8: 提交插件协议层**
+- [x] **Step 8: 提交插件协议层**
 
 ```powershell
 Set-Location ..
