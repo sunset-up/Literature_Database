@@ -3,7 +3,7 @@ import esbuild from "esbuild";
 const production = process.argv[2] === "production";
 
 await esbuild.build({
-  entryPoints: ["src/cli-client.ts"],
+  entryPoints: ["src/main.ts"],
   bundle: true,
   external: ["obsidian", "electron"],
   format: "cjs",

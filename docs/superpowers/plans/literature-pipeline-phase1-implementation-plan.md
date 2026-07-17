@@ -2889,7 +2889,7 @@ git commit -m "feat: add desktop plugin CLI client"
 - Create: `obsidian-plugin/tests/progress-view.test.ts`
 - Create: `obsidian-plugin/tests/model-download-flow.test.ts`
 
-- [ ] **Step 1: 写设置校验测试**
+- [x] **Step 1: 写设置校验测试**
 
 ```typescript
 import { describe, expect, it } from "vitest";
@@ -2915,7 +2915,7 @@ describe("settingsSchema", () => {
 });
 ```
 
-- [ ] **Step 2: 写进度 reducer 测试**
+- [x] **Step 2: 写进度 reducer 测试**
 
 将协议 event 归约为 UI state；测试 succeeded、succeeded_with_warnings、skipped、skipped_with_warnings、failed 五类；进程异常退出时 `running=false` 且保留最后 sequence。
 
@@ -2927,21 +2927,21 @@ it("stops running after an abnormal process exit", () => {
 });
 ```
 
-- [ ] **Step 3: 运行测试并确认失败**
+- [x] **Step 3: 运行测试并确认失败**
 
 Run: `Set-Location obsidian-plugin; npm test`
 
 Expected: FAIL，settings 和 progress reducer 尚不存在。
 
-- [ ] **Step 4: 实现设置页和命令启动优先级**
+- [x] **Step 4: 实现设置页和命令启动优先级**
 
 设置字段：Zotero DB、Zotero data directory、Python executable、CLI executable、可选 Conda executable、环境名、Vault output root、Marker options JSON、external-image policy、日志级别/轮换大小/保留数量/保留天数。启动优先级固定：直接 CLI -> 指定 Python `-m literature_pipeline` -> `conda run -n literature_database python -m literature_pipeline`。所有路径作为独立 args，不拼接 shell 字符串。设置保存/恢复、稳定 options JSON、日志 retention days 和中文/空格 executable 路径均有 Vitest。
 
-- [ ] **Step 5: 实现 ItemPickerModal**
+- [x] **Step 5: 实现 ItemPickerModal**
 
 Modal 打开时通过 `runQuery` 调用 `list-items --limit 50`；支持搜索、collection filter、has-convertible-pdf filter、下一页 cursor；选择 item 后通过 `runQuery` 调用 `inspect-item`，多 PDF 显示附件标题、stored/linked 类型、默认选择和选择原因。linked PDF 不允许提交转换，linked-only item 的 `has_convertible_pdf=false` 且无默认项。提交单项或批量 request 时只传 item/attachment key；批量命令使用 `RequestFileManager` 创建文件，并在 `runTask` 的 `finally` 中删除。
 
-- [ ] **Step 6: 实现 ProgressView 和主插件**
+- [x] **Step 6: 实现 ProgressView 和主插件**
 
 `main.ts` 注册：
 
@@ -2955,7 +2955,7 @@ this.addRibbonIcon("library", "文献转换", () => this.openPicker());
 
 Doctor UI 通过 `runQuery` 调用普通 doctor，并在 `DoctorResponse.checks` 中查找 `name="marker-models"` 且 `code="MARKER_MODEL_DOWNLOAD_REQUIRED"` 的 check；不得访问不存在的 `DoctorResponse.error`。发现该 check 时显示确认对话框，明确网络、磁盘和耗时风险；只有用户确认后才调用 `doctor --full --allow-model-download`，完成后重新运行普通 doctor。用户取消时不 spawn 下载进程、UI 回到 idle，且不合成 `run_failed`。测试覆盖确认、取消、下载失败、下载成功后复查，以及任何无确认路径都不得带 `--allow-model-download`。
 
-- [ ] **Step 7: 运行插件测试、类型检查和构建**
+- [x] **Step 7: 运行插件测试、类型检查和构建**
 
 Run:
 
@@ -2971,7 +2971,7 @@ Expected: 所有 reducer/settings/client 测试通过；构建生成单个 `main
 
 将 `main.js`、`manifest.json` 放入测试 Vault 的 `.obsidian/plugins/literature-pipeline/`，重载 Obsidian。确认插件只在桌面端启用、设置页可保存、列表可分页、异常 CLI 路径能显示错误且不永久 running。
 
-- [ ] **Step 9: 提交插件 UI**
+- [x] **Step 9: 提交插件 UI**
 
 ```powershell
 Set-Location ..
