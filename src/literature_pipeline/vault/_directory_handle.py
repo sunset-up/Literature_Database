@@ -99,6 +99,9 @@ class _DirectoryBackend(ABC):
     def remove_tree(self, name: str) -> None: ...
 
     @abstractmethod
+    def remove_tree_if_identity(self, name: str, expected: tuple[int, ...]) -> None: ...
+
+    @abstractmethod
     def remove_file(self, name: str) -> None: ...
 
     @abstractmethod
@@ -257,6 +260,30 @@ class _PosixDirectoryBackend(_DirectoryBackend):
             child.close()
         os.rmdir(name, dir_fd=self._descriptor)
         os.fsync(self._descriptor)
+
+    def remove_tree_if_identity(self, name: str, expected: tuple[int, ...]) -> None:
+        _validate_leaf(name)
+        quarantine = f".{name}.{secrets.token_hex(8)}.delete"
+        os.rename(name, quarantine, src_dir_fd=self._descriptor, dst_dir_fd=self._descriptor)
+        if self.child_identity(quarantine) != expected:
+            try:
+                self.child_identity(name)
+            except FileNotFoundError:
+                os.rename(
+                    quarantine,
+                    name,
+                    src_dir_fd=self._descriptor,
+                    dst_dir_fd=self._descriptor,
+                )
+            else:
+                changed = OSError(
+                    errno.ESTALE,
+                    "replacement directory was quarantined while canonical name exists",
+                )
+                changed.add_note(f"quarantine retained as {quarantine}")
+                raise changed
+            raise OSError(errno.ESTALE, "directory identity changed before deletion")
+        self.remove_tree(quarantine)
 
     def remove_file(self, name: str) -> None:
         _validate_leaf(name)
@@ -828,6 +855,27 @@ if os.name == "nt":
             finally:
                 child.close()
 
+        def remove_tree_if_identity(
+            self, name: str, expected: tuple[int, ...]
+        ) -> None:
+            _validate_leaf(name)
+            quarantine = f".{name}.{secrets.token_hex(8)}.delete"
+            self.rename_child(name, quarantine)
+            if self.child_identity(quarantine) != expected:
+                try:
+                    self.child_identity(name)
+                except OSError:
+                    self.rename_child(quarantine, name)
+                else:
+                    changed = OSError(
+                        errno.ESTALE,
+                        "replacement directory was quarantined while canonical name exists",
+                    )
+                    changed.add_note(f"quarantine retained as {quarantine}")
+                    raise changed
+                raise OSError(errno.ESTALE, "directory identity changed before deletion")
+            self.remove_tree(quarantine)
+
         def remove_file(self, name: str) -> None:
             _validate_leaf(name)
             handle = self._create_relative(
@@ -954,6 +1002,10 @@ class ParentDirectoryHandle:
     def remove_tree(self, name: str) -> None:
         _validate_leaf(name)
         self._backend.remove_tree(name)
+
+    def remove_tree_if_identity(self, name: str, expected: tuple[int, ...]) -> None:
+        _validate_leaf(name)
+        self._backend.remove_tree_if_identity(name, expected)
 
     def remove_file(self, name: str) -> None:
         _validate_leaf(name)

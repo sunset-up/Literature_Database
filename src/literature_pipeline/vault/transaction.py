@@ -398,7 +398,38 @@ class TransactionManager:
     def inspect_recovery(
         self, item_dir: Path, lock: LockIdentity
     ) -> RecoveryInspection:
-        self._verify_lock(lock)
+        return self._inspect_recovery(item_dir, lock, verify_lock=True)
+
+    def inspect_recovery_readonly(
+        self, item_dir: Path, vault: Path
+    ) -> RecoveryInspection:
+        try:
+            lexical = vault.absolute()
+            canonical = lexical.resolve(strict=True)
+        except (OSError, RuntimeError, ValueError) as exc:
+            raise self._state_error("Read-only recovery Vault is unavailable.") from exc
+        if canonical != lexical:
+            raise self._state_error("Read-only recovery Vault uses an unsafe alias.")
+        diagnostic_identity = LockIdentity(
+            vault=canonical,
+            lock_path=canonical / ".diagnostic-readonly.lock",
+            run_id="diagnostic-readonly",
+            pid=0,
+            process_started_at=datetime.now(UTC),
+        )
+        return self._inspect_recovery(
+            item_dir, diagnostic_identity, verify_lock=False
+        )
+
+    def _inspect_recovery(
+        self,
+        item_dir: Path,
+        lock: LockIdentity,
+        *,
+        verify_lock: bool,
+    ) -> RecoveryInspection:
+        if verify_lock:
+            self._verify_lock(lock)
         expected_parent = lock.vault.resolve(strict=True) / "_items"
         if item_dir.absolute().parent != expected_parent:
             raise self._state_error("Recovery item does not belong to the locked Vault.")

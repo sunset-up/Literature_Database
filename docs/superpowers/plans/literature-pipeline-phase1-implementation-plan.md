@@ -2287,7 +2287,7 @@ git commit -m "feat: orchestrate incremental conversions"
 - Create: `tests/integration/diagnostics/test_verifier.py`
 - Create: `tests/integration/diagnostics/test_cleaner.py`
 
-- [ ] **Step 1: 写 doctor 模型下载边界测试**
+- [x] **Step 1: 写 doctor 模型下载边界测试**
 
 ```python
 def test_basic_doctor_never_loads_marker(doctor, marker) -> None:
@@ -2318,7 +2318,7 @@ def test_clear_stale_lock_delegates_to_lock_service(doctor, write_lock, vault) -
     write_lock.clear_stale.assert_called_once_with(vault)
 ```
 
-- [ ] **Step 2: 写 verify hash 不采纳测试**
+- [x] **Step 2: 写 verify hash 不采纳测试**
 
 ```python
 def test_repair_does_not_adopt_modified_body(verifier, item_fixture) -> None:
@@ -2332,7 +2332,7 @@ def test_repair_does_not_adopt_modified_body(verifier, item_fixture) -> None:
 
 该测试文件明确包含：source 可访问时 full conversion；article hash 变化但 body 相同时 metadata refresh；损坏 journal 只报告；多个 backup 不猜测；`notes.md`/`derived/` bytes 不变。
 
-- [ ] **Step 3: 写 clean-temp 保守删除测试**
+- [x] **Step 3: 写 clean-temp 保守删除测试**
 
 创建 completed+valid、completed+invalid、active PID、rollback_failed、unknown owner 五类临时目录；只允许删除 completed+valid 的匹配残留，其他进入 `skipped_active` 或 `skipped_uncertain`。
 
@@ -2353,13 +2353,13 @@ Cleaner 对 `marker_workdir` 与 `diagnostic_workdir` 使用同一验证流程�
 
 clean-temp 测试必须解析最终 `CleanTempRunCompleted(result_kind="clean_temp_summary")`，验证 `CleanTempSummary` 和 details；不得使用五类 item summary。
 
-- [ ] **Step 4: 运行测试并确认失败**
+- [x] **Step 4: 运行测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/diagnostics tests/integration/diagnostics -v`
 
 Expected: FAIL，diagnostics 模块不存在。
 
-- [ ] **Step 5: 实现三个服务**
+- [x] **Step 5: 实现三个服务**
 
 - Doctor 基础模式只检查 import spec、路径、SQLite、Vault、磁盘、锁和 journal；full 模式才加载模型。检查正常执行但某项不通过时返回 `DoctorResponse(ok=False, checks=...)`，不得增加 `DoctorResponse.error`。参数非法或服务无法执行时抛 `PipelineError`，由查询入口包装为 `QueryErrorResponse`，包括 `INVALID_REQUEST`、`ZOTERO_DB_UNREADABLE`、`VAULT_NOT_ACCESSIBLE`、`INTERNAL_ERROR`。`clear_stale_lock=True` 时必须实际调用 `write_lock.clear_stale(vault)` 并把结果映射为 check；active、metadata invalid、process identity unavailable、双读变化和删除失败都保留锁文件。
 - Verifier 默认只读；repair 先获取写锁，只执行确定性 recovery、manifest migration、metadata refresh 或 full conversion。
@@ -2369,13 +2369,13 @@ Expected: FAIL，diagnostics 模块不存在。
 
 `verify --repair` 决策必须直接编码为枚举分支，不允许“重新计算后写回当前 article/body hash”的代码路径。
 
-- [ ] **Step 6: 运行诊断测试**
+- [x] **Step 6: 运行诊断测试**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/diagnostics tests/integration/diagnostics -v`
 
 Expected: 所有诊断、repair、stale-lock 调用链、临时目录 owner、独立 clean-temp summary、日志脱敏、保留天数和清理安全测试通过。
 
-- [ ] **Step 7: 提交诊断服务**
+- [x] **Step 7: 提交诊断服务**
 
 ```powershell
 git add src/literature_pipeline/diagnostics tests/unit/diagnostics tests/integration/diagnostics
