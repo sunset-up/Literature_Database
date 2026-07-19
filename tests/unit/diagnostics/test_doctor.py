@@ -20,6 +20,7 @@ from literature_pipeline.domain.errors import (
     WarningCode,
     WarningProblem,
 )
+from tests.fixtures.zotero.build_fixture import build_zotero_db
 
 
 def _doctor(marker: Mock, write_lock: Mock) -> Doctor:
@@ -193,6 +194,17 @@ def test_default_basic_doctor_exposes_every_required_check(tmp_path: Path) -> No
         ErrorCode.ZOTERO_DB_UNREADABLE
     )
     write_lock.inspect.assert_called_once_with(vault)
+
+
+def test_zotero_sqlite_check_accepts_real_supported_fixture(tmp_path: Path) -> None:
+    database = build_zotero_db(tmp_path / "zotero.sqlite")
+    doctor = Doctor(
+        marker=Mock(),
+        write_lock=Mock(),
+        settings=Settings(zotero_db=database),
+        basic_checks={},
+    )
+    assert doctor._zotero_sqlite_check() is None
 
 
 def test_full_uses_owned_diagnostic_workdir_and_cleans_it(tmp_path: Path) -> None:

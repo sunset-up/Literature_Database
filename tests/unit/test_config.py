@@ -51,6 +51,16 @@ def test_settings_read_plugin_environment(monkeypatch: pytest.MonkeyPatch) -> No
     assert settings.log_retention_days == 30
 
 
+def test_settings_read_explicit_runtime_roots(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LITERATURE_PIPELINE_STATE_ROOT", "isolated-state")
+    monkeypatch.setenv("LITERATURE_PIPELINE_LOG_ROOT", "isolated-logs")
+    monkeypatch.setenv("LITERATURE_PIPELINE_TEMP_ROOT", "isolated-temp")
+    settings = Settings(_env_file=None)
+    assert settings.state_root == Path("isolated-state")
+    assert settings.log_root == Path("isolated-logs")
+    assert settings.temp_root == Path("isolated-temp")
+
+
 def test_settings_read_utf8_dotenv_from_current_directory(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

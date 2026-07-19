@@ -206,7 +206,7 @@ def build_conversion_container(
     attachments = ZoteroAttachmentResolver(
         repository, settings.zotero_data_dir / "storage"
     )
-    cache_root = state_root or Path(platformdirs.user_state_path("literature-pipeline"))
+    cache_root = state_root or _state_root(settings)
     converter = MarkerAdapter(
         typed_options,
         MarkerRuntimeInspector(),
@@ -274,16 +274,29 @@ def bind_container_vault(container: object, vault: Path) -> None:
         container.settings = container.settings.model_copy(update={"output_root": vault})
 
 
-def _state_root() -> Path:
-    return Path(platformdirs.user_state_path("literature-pipeline"))
+def _state_root(settings: Settings | None = None) -> Path:
+    configured = settings or load_settings()
+    return configured.state_root or Path(
+        platformdirs.user_state_path("literature-pipeline")
+    )
 
 
-def build_lock() -> SimpleWriteLock:
-    return SimpleWriteLock(_state_root())
+def build_lock(settings: Settings | None = None) -> SimpleWriteLock:
+    return SimpleWriteLock(_state_root(settings))
 
 
-def create_marker_workdir(run_id: str, lock: LockIdentity) -> TempWorkdir:
-    return TempWorkdir.create(run_id, lock, TempWorkdirKind.MARKER_WORKDIR)
+def create_marker_workdir(
+    run_id: str,
+    lock: LockIdentity,
+    settings: Settings | None = None,
+) -> TempWorkdir:
+    configured = settings or load_settings()
+    return TempWorkdir.create(
+        run_id,
+        lock,
+        TempWorkdirKind.MARKER_WORKDIR,
+        temp_root=configured.temp_root,
+    )
 
 
 class _DoctorMarker:
@@ -327,7 +340,7 @@ def _marker_adapter(settings: Settings) -> MarkerAdapter:
     return MarkerAdapter(
         dict(options),
         MarkerRuntimeInspector(),
-        ModelFingerprintCache(_state_root() / "model-fingerprints"),
+        ModelFingerprintCache(_state_root(settings) / "model-fingerprints"),
         external_image_policy=policy,
     )
 
@@ -339,8 +352,10 @@ def build_doctor() -> Doctor:
             lambda: _marker_adapter(settings),
             MarkerRuntimeInspector(),
         ),
-        write_lock=build_lock(),
+        write_lock=build_lock(settings),
         settings=settings,
+        log_dir=settings.log_root,
+        temp_root=settings.temp_root,
     )
 
 
@@ -714,7 +729,8 @@ def verify_item(
 def clean_temp(
     vault: Path, lock: LockIdentity
 ) -> tuple[CleanTempSummary, CleanTempDetails]:
+    settings = load_settings()
     cleaner = Cleaner(transactions=TransactionManager())
-    temp_result = cleaner.clean_temp_roots()
+    temp_result = cleaner.clean_temp_roots(settings.temp_root)
     vault_result = cleaner.clean_transaction_residues(vault, lock)
     return Cleaner._merge(temp_result, vault_result)

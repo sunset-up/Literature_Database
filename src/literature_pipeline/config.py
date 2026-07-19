@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     zotero_db: Path | None = None
     zotero_data_dir: Path | None = None
     output_root: Path = Path("文献库")
+    state_root: Path | None = None
+    log_root: Path | None = None
+    temp_root: Path | None = None
     log_level: str = "INFO"
     marker_options_json: str = '{"output_format":"markdown"}'
     allow_external_images: bool = True

@@ -59,6 +59,18 @@ def test_logging_uses_rotating_file_and_stderr_only(isolated_log_dir: Path) -> N
     assert all(getattr(handler, "stream", None) is not sys.stdout for handler in handlers)
 
 
+def test_logging_explicit_root_does_not_consult_platformdirs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_root = tmp_path / "explicit-logs"
+    monkeypatch.setattr(
+        "literature_pipeline.logging_config.platformdirs.user_log_path",
+        lambda _name: (_ for _ in ()).throw(AssertionError("platformdirs fallback")),
+    )
+    assert configure_logging(Settings(log_root=log_root)) == ()
+    assert (log_root / "literature-pipeline.log").is_file()
+
+
 def test_logging_removes_expired_rotated_application_logs(
     isolated_log_dir: Path,
 ) -> None:

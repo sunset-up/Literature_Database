@@ -517,11 +517,14 @@ if os.name == "nt":
     _ntdll.RtlNtStatusToDosError.restype = wintypes.ULONG
 
     def _raise_last_error(message: str) -> None:
-        raise OSError(ctypes.get_last_error(), message)
+        raise ctypes.WinError(ctypes.get_last_error(), message)
 
     def _raise_ntstatus(status: int, message: str) -> None:
         error = int(_ntdll.RtlNtStatusToDosError(status & 0xFFFFFFFF))
-        raise OSError(error, f"{message} (NTSTATUS=0x{status & 0xFFFFFFFF:08X})")
+        raise ctypes.WinError(
+            error,
+            f"{message} (NTSTATUS=0x{status & 0xFFFFFFFF:08X})",
+        )
 
     class _WindowsDirectoryBackend(_DirectoryBackend):
         def __init__(self, handle: int) -> None:

@@ -66,7 +66,9 @@ def configure_logging(
 
     warnings: list[WarningProblem] = []
     try:
-        log_dir = Path(platformdirs.user_log_path("literature-pipeline"))
+        log_dir = settings.log_root or Path(
+            platformdirs.user_log_path("literature-pipeline")
+        )
         log_dir.mkdir(parents=True, exist_ok=True)
         try:
             current_time = time.time() if now is None else now

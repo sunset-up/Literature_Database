@@ -155,6 +155,20 @@ def test_release_missing_lock_is_structured_warning(tmp_path: Path) -> None:
     assert result.warning.code is WarningCode.LOCK_ALREADY_MISSING
 
 
+@pytest.mark.skipif(os.name != "nt", reason="exercises native Windows error translation")
+def test_inspect_fresh_state_without_lock_directory_reports_missing(tmp_path: Path) -> None:
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    locks = SimpleWriteLock(tmp_path / "fresh-state")
+
+    inspection = locks.inspect(vault)
+
+    assert locks._lock_dir.exists() is False
+    assert inspection.exists is False
+    assert inspection.valid_metadata is False
+    assert inspection.process_state is LockProcessState.MISSING
+
+
 def test_release_preserves_corrupt_lock_and_maps_unlink_failure(tmp_path: Path, mocker) -> None:
     from literature_pipeline.vault._directory_handle import ParentDirectoryHandle
 

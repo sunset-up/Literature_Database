@@ -2995,7 +2995,7 @@ git commit -m "feat: add literature selection and progress UI"
 - Create: `docs/manual-test-checklist.md`
 - Modify: `pyproject.toml`
 
-- [ ] **Step 1: 创建测试专用 fake composition root**
+- [x] **Step 1: 创建测试专用 fake composition root**
 
 `tests.support.fake_cli` 复用生产 Typer app 和协议 Writer，但把 `dependencies.build_container()` 替换为内存 fake repository、合法 stored PDF fixture 和确定性 fake converter。它只能通过 `python -m tests.support.fake_cli` 运行，不注册 console script、不接受启用 fake 的生产 CLI 参数，并设置 guard 拒绝从 site-packages/生产安装位置加载。subprocess E2E 明确断言 Marker import/model cache/download 均未发生。
 
@@ -3021,7 +3021,7 @@ if __name__ == "__main__":
 
 `tests/support/fakes.py` 中的 fake converter 实现 `convert(pdf_path, workdir)`，返回固定 Markdown/PNG bytes，并把收到的 item workdir 写入测试状态文件；构造 `MarkerAdapter` 时同时注入 fake `runtime_inspector`、`fingerprint_cache` 和 `runtime_descriptor_factory`，因此 subprocess fake 的 `identity()` 可稳定执行且不加载 Marker。E2E 断言两个 batch item 收到不同 `<run-id>/<item-key>/marker` 目录、目录不在 Vault、converter factory 只调用一次、没有 `marker` module import 和模型缓存目录。
 
-- [ ] **Step 2: 写端到端测试**
+- [x] **Step 2: 写端到端测试**
 
 ```python
 import hashlib
@@ -3055,15 +3055,15 @@ def test_fake_subprocess_convert_then_skip(e2e_workspace) -> None:
 
 该测试是真实 subprocess，不依赖 pytest monkeypatch 跨进程传播。真实 Marker 测试标记为 `marker`；默认 CI 运行 fake composition root，手工发布门运行真实 Marker e2e。
 
-- [ ] **Step 3: 完成手工恢复清单**
+- [x] **Step 3: 完成手工恢复清单**
 
 `docs/manual-test-checklist.md` 必须逐项记录：Windows/macOS/Linux、中文/空格路径、真实 Zotero DB 只读、首次转换、批量单项失败继续、skip、force、metadata refresh、notes 保护、锁竞争、stale lock、每个 transaction 状态、completed-invalid、repair 不采纳正文、clean-temp 保守删除、模型缓存复用和 `--rehash-models`。
 
-- [ ] **Step 4: 编写开发运行文档**
+- [x] **Step 4: 编写开发运行文档**
 
 `docs/development.md` 包含：环境更新命令、安装命令、`literature-pipeline ...` 与 `python -m literature_pipeline ...` 两种等价 CLI 示例、插件构建/加载、测试分层、模型下载授权、日志位置、fixture 更新流程和故障诊断入口。不得记录个人 Zotero/Vault 绝对路径，也不得示例内部 CLI module 路径。
 
-- [ ] **Step 5: 运行 Python 全量自动检查**
+- [x] **Step 5: 运行 Python 全量自动检查**
 
 Run:
 
@@ -3106,7 +3106,7 @@ if __name__ == "__main__":
     raise SystemExit(main(Path(sys.argv[1])))
 ```
 
-- [ ] **Step 6: 运行插件全量检查**
+- [x] **Step 6: 运行插件全量检查**
 
 Run:
 
@@ -3121,7 +3121,7 @@ Set-Location ..
 
 Expected: Vitest、TypeScript 和 esbuild 全部 exit code 0。
 
-- [ ] **Step 7: 运行真实 CLI + Marker 发布门**
+- [x] **Step 7: 运行真实 CLI + Marker 发布门**
 
 `tests/e2e/test_release_pipeline.py` 同时标记 `@pytest.mark.marker` 和 `@pytest.mark.release`。测试通过 `sys.executable -m literature_pipeline convert ...` 启动真实 CLI、真实 composition root 和真实 Marker，使用临时 Vault 与 Zotero fixture，断言完整链路产生 `generated/article.md`、`generated/assets/`、`generated/manifest.json`，不存在 `generated/generated/`；第二次执行得到 `item_skipped` 且正文 hash 不变。该测试不得 monkeypatch converter 或绕过 OutputBuilder、VaultExporter、TransactionManager。
 
@@ -3137,11 +3137,11 @@ conda run -n literature_database python -m literature_pipeline doctor --vault $e
 
 Expected: adapter smoke 与真实 CLI 全链路通过；doctor 返回成功 JSON；第二次真实 CLI 转换 skip 并复用模型指纹缓存，不重新读取全部权重。
 
-- [ ] **Step 8: 执行设计验收矩阵**
+- [x] **Step 8: 执行设计验收矩阵**
 
 逐条对照设计文档第 22 节，将每条映射到自动测试名称或手工检查记录。没有证据的条目不得标记完成。
 
-- [ ] **Step 9: 提交端到端与文档**
+- [x] **Step 9: 提交端到端与文档**
 
 ```powershell
 git add tests/e2e tests/support tests/__init__.py scripts/check_coverage_thresholds.py docs/development.md docs/manual-test-checklist.md pyproject.toml

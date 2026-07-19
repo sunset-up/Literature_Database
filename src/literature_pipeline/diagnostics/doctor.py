@@ -157,6 +157,7 @@ class Doctor:
             database_uri = database.resolve(strict=True).as_uri() + "?mode=ro"
             connection = sqlite3.connect(database_uri, uri=True)
             try:
+                connection.row_factory = sqlite3.Row
                 missing = ZoteroSchemaMapper().missing_requirements(connection)
             finally:
                 connection.close()

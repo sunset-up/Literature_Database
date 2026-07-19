@@ -43,6 +43,7 @@ packages = ["src/literature_pipeline"]
 addopts = "-ra --strict-markers --strict-config"
 testpaths = ["tests"]
 markers = [
+  "e2e: runs a repository-local subprocess pipeline",
   "integration: uses filesystem or SQLite fixtures",
   "marker: loads real Marker models and may download artifacts",
   "release: optional real CLI and Marker release gate",
