@@ -169,7 +169,11 @@ export class CliClient {
     let failCallback: (() => void) | undefined;
 
     const consumeLine = (line: string): void => {
-      if (failure || line.length === 0) return;
+      if (failure) return;
+      if (line.length === 0 || line.endsWith("\r")) {
+        failure = new CliClientError("CLI_PROTOCOL_INVALID_JSON", "task stdout contains invalid JSON");
+        return;
+      }
       let raw: unknown;
       try { raw = JSON.parse(line); }
       catch { failure = new CliClientError("CLI_PROTOCOL_INVALID_JSON", "task stdout contains invalid JSON"); return; }
@@ -201,7 +205,7 @@ export class CliClient {
         buffer += stdoutDecoder.write(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
         while (buffer.includes("\n")) {
           const newline = buffer.indexOf("\n");
-          const line = buffer.slice(0, newline).replace(/\r$/, "");
+          const line = buffer.slice(0, newline);
           buffer = buffer.slice(newline + 1);
           consumeLine(line);
         }
@@ -220,7 +224,9 @@ export class CliClient {
         const stderrTail = stderrDecoder.end();
         emitStderr(stderrTail);
         if (settled) return;
-        if (buffer.length > 0) consumeLine(buffer.replace(/\r$/, ""));
+        if (buffer.length > 0) {
+          failure = new CliClientError("CLI_PROTOCOL_INVALID_JSON", "task stdout contains invalid JSON");
+        }
         if (settled) return;
         settled = true;
         if (failure) { reject(failure); return; }

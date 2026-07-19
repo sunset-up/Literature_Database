@@ -33,6 +33,33 @@ describe("runTask", () => {
     expect(spawn).toHaveBeenCalledWith("C:/Conda Envs/python.exe", ["convert"], expect.objectContaining({ shell: false, windowsHide: true }));
   });
 
+  it("rejects a complete final JSON event without its terminating LF", async () => {
+    const { child, client } = fixture();
+    const promise = client.runTask("python", ["convert"], settings);
+    child.stdout.emit("data", Buffer.from(started + completed.slice(0, -1)));
+    child.emit("close", 0);
+    await expect(promise).rejects.toMatchObject({ code: "CLI_PROTOCOL_INVALID_JSON" });
+  });
+
+  it.each([
+    ["between events", started + "\n" + completed],
+    ["at the end", started + completed + "\n"],
+  ])("rejects an empty JSONL frame %s", async (_location, output) => {
+    const { child, client } = fixture();
+    const promise = client.runTask("python", ["convert"], settings);
+    child.stdout.emit("data", Buffer.from(output));
+    child.emit("close", 0);
+    await expect(promise).rejects.toMatchObject({ code: "CLI_PROTOCOL_INVALID_JSON" });
+  });
+
+  it("rejects CRLF-framed task output", async () => {
+    const { child, client } = fixture();
+    const promise = client.runTask("python", ["convert"], settings);
+    child.stdout.emit("data", Buffer.from((started + completed).replaceAll("\n", "\r\n")));
+    child.emit("close", 0);
+    await expect(promise).rejects.toMatchObject({ code: "CLI_PROTOCOL_INVALID_JSON" });
+  });
+
   it.each([
     ["missing terminal", started, 0, "CLI_PROTOCOL_TERMINAL_MISSING"],
     ["invalid json", "not-json\n", 0, "CLI_PROTOCOL_INVALID_JSON"],
