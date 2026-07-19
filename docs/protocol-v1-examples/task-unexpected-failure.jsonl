@@ -1,0 +1,3 @@
+{"protocol_version":1,"run_id":"run-unexpected-example","sequence":1,"event":"run_started","timestamp":"2026-07-10T12:00:00Z"}
+{"protocol_version":1,"run_id":"run-unexpected-example","sequence":2,"event":"item_started","timestamp":"2026-07-10T12:00:01Z","item":{"item_key":"ABCD2345"}}
+{"protocol_version":1,"run_id":"run-unexpected-example","sequence":3,"event":"run_failed","timestamp":"2026-07-10T12:00:02Z","error":{"code":"INTERNAL_ERROR","message":"Unexpected command failure.","suggestion":"Inspect the diagnostic log and export a redacted diagnostic bundle.","retryable":false}}

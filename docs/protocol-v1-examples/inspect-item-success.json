@@ -1,0 +1,22 @@
+{
+  "protocol_version": 1,
+  "item_key": "ABCD2345",
+  "pdf_candidates": [
+    {
+      "attachment_item_key": "EFGH6789",
+      "title": "Publisher version",
+      "filename": "paper.pdf",
+      "attachment_kind": "stored",
+      "selected_by_default": true,
+      "selection_reason": "preferred_full_text_pdf"
+    },
+    {
+      "attachment_item_key": "IJKL2345",
+      "title": "Linked manuscript",
+      "filename": null,
+      "attachment_kind": "linked",
+      "selected_by_default": false,
+      "selection_reason": null
+    }
+  ]
+}

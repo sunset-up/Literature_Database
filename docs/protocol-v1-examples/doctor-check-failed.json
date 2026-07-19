@@ -1,0 +1,13 @@
+{
+  "protocol_version": 1,
+  "ok": false,
+  "checks": [
+    {
+      "name": "marker-models",
+      "ok": false,
+      "code": "MARKER_MODEL_DOWNLOAD_REQUIRED",
+      "message": "Marker model files are not available locally.",
+      "suggestion": "Run doctor --full --allow-model-download after confirming the download."
+    }
+  ]
+}

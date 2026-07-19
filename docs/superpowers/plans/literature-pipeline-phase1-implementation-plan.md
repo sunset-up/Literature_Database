@@ -2,9 +2,9 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**状态：有条件批准；完成 Task 0 protocol v1 冻结与重新批准后进入 Phase 1 实现**
+**状态：protocol v1 已冻结；Phase 1 实现已批准，尚未开始**
 
-**批准条件：五审后的架构、接口和协议已合并至权威设计文档；protocol v1 尚须按 Task 0 先行冻结并重新批准。**
+**批准记录：2026-07-13，人工在协议规范、逐字段示例和质量复审后明确批准 protocol v1；Task 0 获准提交，Task 1 尚未开始。**
 
 **Goal:** 在个人单机环境中实现可由 Obsidian 桌面插件调用的 Zotero stored PDF -> Marker -> Markdown 流水线，并满足已批准设计中的事务、锁、增量转换、诊断和 JSON/JSONL 契约。
 
@@ -18,7 +18,7 @@
 
 本计划实现 [架构与协议规范](../specs/literature-pipeline-design.md) 的 Phase 1，不增加 Group Library、linked attachment、catalog、collection index、分布式锁、AI 摘要或知识图谱。
 
-本版已按第四轮评审完成定点修订；linked attachment 仅允许查询展示，仍不进入 Phase 1 转换范围。公开协议必须先执行 Task 0 冻结并重新批准，Task 1 之后不得在没有 migration 的情况下修改 protocol version 1。
+本版已按第四轮评审完成定点修订；linked attachment 仅允许查询展示，仍不进入 Phase 1 转换范围。公开协议已在 Task 0 冻结并于 2026-07-13 获人工明确批准；Task 1 尚未开始，开始后不得在没有 migration 的情况下不兼容地修改 protocol version 1。
 
 外部接口选择依据：
 
@@ -330,6 +330,7 @@ Marker/Zotero/文件系统 -> 不得反向依赖 CLI 或插件
 **规范依据：** `PROTO-1`–`PROTO-5`、`TEST-2`
 
 **Files:**
+- Modify: `docs/superpowers/plans/literature-pipeline-phase1-implementation-plan.md`
 - Modify: `docs/superpowers/specs/literature-pipeline-design.md`
 - Create: `docs/protocol-v1-examples/list-items-success.json`
 - Create: `docs/protocol-v1-examples/inspect-item-success.json`
@@ -340,7 +341,7 @@ Marker/Zotero/文件系统 -> 不得反向依赖 CLI 或插件
 - Create: `docs/protocol-v1-examples/clean-temp-task.jsonl`
 - Create: `docs/protocol-v1-examples/batch-request.json`
 
-- [ ] **Step 1: 固定查询、长任务和 batch request 的 v1 结构**
+- [x] **Step 1: 固定查询、长任务和 batch request 的 v1 结构**
 
 设计文档必须在实现前明确：查询响应使用顶层字段，不使用 `result` wrapper；`list-items` 使用 `has_convertible_pdf`；inspect-item 固定 `attachment_kind`、`selected_by_default`、`selection_reason` 和 nullable `filename`，linked 可展示但永不默认；Doctor 检查失败只写入 `checks`；查询执行失败使用 `QueryErrorResponse`。长任务保留七种 event 与 `result_kind`，固定 item/clean-temp summary、sequence 严格递增和唯一 terminal，并冻结 `ProtocolOutput -> JsonlWriter -> TaskProtocolSession` 的唯一所有权：查询错误由 `run_cli()` 输出，长任务从 run_started 起的全部终态只由同一 session 输出。生产 main 与测试共用 `run_cli(args, protocol_output, run_context)`；插件除逐行 schema 外必须验证 run_id、连续 sequence、item 生命周期与唯一 run terminal。batch request 固定为：
 
@@ -349,8 +350,8 @@ Marker/Zotero/文件系统 -> 不得反向依赖 CLI 或插件
   "schema_version": 1,
   "items": [
     {
-      "item_key": "ABCD1234",
-      "attachment_key": "EFGH5678"
+      "item_key": "ABCD2345",
+      "attachment_key": "EFGH6789"
     }
   ]
 }
@@ -358,18 +359,18 @@ Marker/Zotero/文件系统 -> 不得反向依赖 CLI 或插件
 
 错误码同步加入 `AMBIGUOUS_ASSET_REFERENCE`、`ATTACHMENT_IDENTITY_CHANGED` 和 `INTERNAL_ERROR`。实现开始前仍使用 `protocol_version=1`；Task 1 后的非兼容修改必须引入版本迁移。
 
-- [ ] **Step 2: 写逐字段协议示例并交叉检查**
+- [x] **Step 2: 写逐字段协议示例并交叉检查**
 
 每个 JSON/JSONL 示例必须能被设计文档中的 schema 逐字段解释；`doctor-check-failed.json` 使用 `ok=false` 与 `checks[].code=MARKER_MODEL_DOWNLOAD_REQUIRED`，不得出现 `DoctorResponse.error`。`inspect-item-success.json` 同时包含 stored 和 linked candidate，并断言 linked 的 `selected_by_default=false`。`item-task.jsonl` 与 `clean-temp-task.jsonl` 分别覆盖两种 `result_kind`；`task-unexpected-failure.jsonl` 固定为 `run_started sequence=1`、`item_started sequence=2`、`run_failed sequence=3`，三行 run_id 相同且不存在第二 terminal。Python session 测试与插件 ProtocolState 测试必须同时接受该示例。
 
-- [ ] **Step 3: 重新批准协议后再进入 Task 1**
+- [x] **Step 3: 重新批准协议后再进入 Task 1**
 
 逐项审查设计文档、开发文档和示例的字段名、nullable/optional、枚举与错误码；审查记录必须明确“protocol v1 已冻结”。未获得重新批准时不得开始 Task 1。
 
-- [ ] **Step 4: 提交协议冻结文档**
+- [x] **Step 4: 提交协议冻结文档**
 
 ```powershell
-git add docs/superpowers/specs/literature-pipeline-design.md docs/protocol-v1-examples
+git add docs/superpowers/plans/literature-pipeline-phase1-implementation-plan.md docs/superpowers/specs/literature-pipeline-design.md docs/protocol-v1-examples
 git commit -m "docs: freeze phase one protocol"
 ```
 
@@ -381,16 +382,20 @@ git commit -m "docs: freeze phase one protocol"
 - Create: `environment.yml`
 - Create: `pyproject.toml`
 - Create: `.env.example`
-- Create: `.gitignore`
+- Modify: `.gitignore`
 - Create: `src/literature_pipeline/__init__.py`
 - Create: `src/literature_pipeline/config.py`
 - Create: `src/literature_pipeline/logging_config.py`
+- Create: `src/literature_pipeline/domain/__init__.py`
+- Create: `src/literature_pipeline/domain/models.py`
+- Create: `src/literature_pipeline/domain/errors.py`
 - Create: `src/literature_pipeline/diagnostics/redaction.py`
 - Create: `tests/unit/test_config.py`
 - Create: `tests/unit/test_logging_config.py`
+- Create: `tests/unit/domain/test_errors.py`
 - Create: `tests/unit/diagnostics/test_redaction.py`
 
-- [ ] **Step 1: 写配置失败测试**
+- [x] **Step 1: 写配置失败测试**
 
 ```python
 from pathlib import Path
@@ -431,13 +436,13 @@ def test_marker_options_are_canonical_json() -> None:
     assert first.marker_options_json == second.marker_options_json
 ```
 
-- [ ] **Step 2: 运行测试并确认因包不存在而失败**
+- [x] **Step 2: 运行测试并确认因包不存在而失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/test_config.py -v`
 
 Expected: FAIL，包含 `ModuleNotFoundError: No module named 'literature_pipeline'`。
 
-- [ ] **Step 3: 创建环境文件、包配置和最小 Settings**
+- [x] **Step 3: 创建环境文件、包配置和最小 Settings**
 
 环境文件和 `pyproject.toml` 使用第 2 节的完整内容。`config.py`：
 
@@ -495,7 +500,7 @@ class Settings(BaseSettings):
 
 `config.py` 同时导入 `json` 和 `ValidationError`。CLI 显式参数在构造 Settings 时传入，因此覆盖环境变量。
 
-`configure_logging(settings) -> tuple[WarningProblem, ...]` 使用 `platformdirs.user_log_path("literature-pipeline")` 和 `RotatingFileHandler(maxBytes=settings.log_max_bytes, backupCount=settings.log_backup_count)`；只给文件和 stderr 安装 handler，永不把 logging handler 挂到 stdout。初始化日志或运行 doctor 时删除该应用日志目录中 `mtime` 超过 `log_retention_days` 的轮换日志；清理失败追加 `LOG_WRITE_WARNING` 并返回，不得阻塞转换。composition root 把该 tuple 注入 orchestrator 的 `startup_warnings`，不得只写日志后丢弃。`redaction.py` 用已知配置路径替换用户目录、Vault、Zotero DB/data、PDF、Python executable 和模型缓存根目录，诊断导出前再次脱敏。
+Task 1 同时提前创建 `domain/models.py` 中的 `StrictModel`，以及 `domain/errors.py` 中 protocol v1 已冻结的完整 `ErrorCode`、`WarningCode`、`ErrorProblem`、`WarningProblem` 和 `PipelineError`；这是为 logging 提供唯一领域基础的任务排序调整，不改变任何公开字段、枚举值或默认值。`configure_logging(settings) -> tuple[WarningProblem, ...]` 使用 `platformdirs.user_log_path("literature-pipeline")` 和 `RotatingFileHandler(maxBytes=settings.log_max_bytes, backupCount=settings.log_backup_count)`；只给文件和 stderr 安装 handler，永不把 logging handler 挂到 stdout。初始化日志或运行 doctor 时删除该应用日志目录中 `mtime` 超过 `log_retention_days` 的轮换日志；清理失败追加 `LOG_WRITE_WARNING` 并返回，不得阻塞转换。composition root 把该 tuple 注入 orchestrator 的 `startup_warnings`，不得只写日志后丢弃。`redaction.py` 用已知配置路径替换用户目录、Vault、Zotero DB/data、PDF、Python executable 和模型缓存根目录，诊断导出前再次脱敏。
 
 `__init__.py`：
 
@@ -503,7 +508,7 @@ class Settings(BaseSettings):
 __version__ = "0.1.0"
 ```
 
-- [ ] **Step 4: 安装开发依赖并执行基础质量检查**
+- [x] **Step 4: 安装开发依赖并执行基础质量检查**
 
 Run:
 
@@ -517,10 +522,10 @@ conda run -n literature_database mypy src
 
 Expected: 配置、日志轮换、保留天数、路径脱敏测试通过；Ruff 和 mypy exit code 0。Task 1 只验证 logging handler 不绑定 stdout；Python `print()`、原生 fd 1 和 CLI 协议 stdout 隔离分别留到 Task 6 与 Task 13 验证。
 
-- [ ] **Step 5: 提交项目骨架**
+- [x] **Step 5: 提交项目骨架**
 
 ```powershell
-git add environment.yml pyproject.toml .env.example .gitignore src/literature_pipeline tests/unit/test_config.py tests/unit/test_logging_config.py tests/unit/diagnostics/test_redaction.py
+git add environment.yml pyproject.toml .env.example .gitignore src/literature_pipeline tests/unit/test_config.py tests/unit/test_logging_config.py tests/unit/domain/test_errors.py tests/unit/diagnostics/test_redaction.py docs/superpowers/plans/literature-pipeline-phase1-implementation-plan.md
 git commit -m "build: scaffold literature pipeline package"
 ```
 
@@ -529,10 +534,10 @@ git commit -m "build: scaffold literature pipeline package"
 **规范依据：** `ARCH-3`、`PROTO-1`、`PROTO-4`、`PROTO-5`
 
 **Files:**
-- Create: `src/literature_pipeline/domain/__init__.py`
-- Create: `src/literature_pipeline/domain/errors.py`
+- Modify: `src/literature_pipeline/domain/__init__.py`
+- Modify: `src/literature_pipeline/domain/errors.py`
 - Create: `src/literature_pipeline/domain/contracts.py`
-- Create: `src/literature_pipeline/domain/models.py`
+- Modify: `src/literature_pipeline/domain/models.py`
 - Create: `src/literature_pipeline/domain/ports.py`
 - Create: `src/literature_pipeline/domain/warnings.py`
 - Create: `src/literature_pipeline/protocol/__init__.py`
@@ -546,7 +551,7 @@ git commit -m "build: scaffold literature pipeline package"
 - Create: `tests/unit/protocol/test_writer.py`
 - Create: `tests/unit/domain/test_contracts.py`
 
-- [ ] **Step 1: 写协议失败测试**
+- [x] **Step 1: 写协议失败测试**
 
 ```python
 import json
@@ -562,11 +567,11 @@ from literature_pipeline.protocol.output import ProtocolOutput
 def test_writer_emits_monotonic_valid_jsonl() -> None:
     output = StringIO()
     writer = ProtocolOutput(output).create_jsonl_writer(run_id="run-1")
-    writer.item_succeeded("ABCD1234", warnings=[])
+    writer.item_succeeded("ABCD2345", warnings=[])
     writer.item_skipped(
-        "EFGH5678",
+        "EFGH6789",
         reason="fingerprints_match",
-        warnings=[WarningProblem(code=WarningCode.PDF_METADATA_MISMATCH, message="m", suggestion="s")],
+        warnings=[WarningProblem(code=WarningCode.PDF_METADATA_MISMATCH, message="m", suggestion="s", retryable=False)],
     )
     rows = [json.loads(line) for line in output.getvalue().splitlines()]
     assert [row["sequence"] for row in rows] == [1, 2]
@@ -584,6 +589,7 @@ def test_summary_uses_five_mutually_exclusive_counts() -> None:
     ))
     payload = json.loads(output.getvalue())
     assert payload["result_kind"] == "item_summary"
+    assert "details" not in payload
     summary = payload["summary"]
     counts = {key: value for key, value in summary.items() if key != "total"}
     assert sum(counts.values()) == summary["total"]
@@ -609,13 +615,13 @@ def test_item_summary_rejects_counts_that_do_not_equal_total() -> None:
         )
 ```
 
-- [ ] **Step 2: 运行协议测试并确认失败**
+- [x] **Step 2: 运行协议测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/protocol/test_output.py tests/unit/protocol/test_writer.py -v`
 
 Expected: FAIL，缺少 `literature_pipeline.protocol.output` 和 `literature_pipeline.protocol.writer`。
 
-- [ ] **Step 3: 实现严格事件模型和 Writer**
+- [x] **Step 3: 实现严格事件模型和 Writer**
 
 先创建 `domain/contracts.py`，把跨 Task 共享的类型一次落地，确保 Task 2 结束时可独立运行 mypy：
 
@@ -821,14 +827,21 @@ def merge_warnings(*groups: Iterable[WarningProblem]) -> tuple[WarningProblem, .
     return tuple(merged)
 ```
 
-测试验证 warning 去重但不排序；`ValidationResult`、`ReleaseResult`、`RecoverySourceContext` 和 `StaleLockClearResult` 的所有矛盾组合均被模型 validator 拒绝。`PromotionResult` 成功即返回 warnings，任何 promotion 失败统一抛 `PipelineError`，不保留可矛盾的 `promoted` bool。随后使用第 4 节事件模型；`writer.py` 只负责单调 sequence 的底层事件序列化，所有 writer 必须由 `ProtocolOutput.create_jsonl_writer()` 构造，禁止业务代码自行绑定 stdout；长任务生命周期由 `TaskProtocolSession` 唯一管理：
+测试验证 warning 去重但不排序；`WarningProblem.retryable` 的 Python 默认值固定为 `False`，wire 序列化必须使用 `exclude_defaults=False`，确保默认值仍输出为必填 boolean。`ValidationResult`、`ReleaseResult`、`RecoverySourceContext` 和 `StaleLockClearResult` 的所有矛盾组合均被模型 validator 拒绝。`PromotionResult` 成功即返回 warnings，任何 promotion 失败统一抛 `PipelineError`，不保留可矛盾的 `promoted` bool。`queries.py` 的 `DoctorResponse` validator 必须强制 `ok == all(check.ok for check in checks)`，包括空 checks 只能配 `ok=True`，并测试两种 mismatch 均被拒绝。随后使用第 4 节事件模型；`writer.py` 只负责单调 sequence 的底层事件序列化，所有 writer 必须由 `ProtocolOutput.create_jsonl_writer()` 构造，禁止业务代码自行绑定 stdout；长任务生命周期由 `TaskProtocolSession` 唯一管理：
 
 ```python
 import json
 from datetime import UTC, datetime
 from io import TextIOBase
 from literature_pipeline.domain.errors import WarningProblem
-from literature_pipeline.protocol.events import CleanTempDetails, CleanTempSummary, EventBase, ItemRunSummary
+from literature_pipeline.protocol.events import (
+    CleanTempDetails,
+    CleanTempRunCompleted,
+    CleanTempSummary,
+    EventBase,
+    ItemRunCompleted,
+    ItemRunSummary,
+)
 
 
 class JsonlWriter:
@@ -848,7 +861,7 @@ class JsonlWriter:
             "sequence": self._sequence,
             "timestamp": datetime.now(UTC),
         })
-        self._stream.write(row.model_dump_json() + "\n")
+        self._stream.write(row.model_dump_json(exclude_defaults=False) + "\n")
         self._stream.flush()
 
     def item_succeeded(self, item_key: str, warnings: list[WarningProblem]) -> None:
@@ -858,13 +871,13 @@ class JsonlWriter:
         self._emit(ItemSkipped(run_id=self._run_id, sequence=0, timestamp=datetime.now(UTC), item={"item_key": item_key}, reason=reason, warnings=warnings))
 
     def item_run_completed(self, summary: ItemRunSummary) -> None:
-        self._emit(RunCompleted(run_id=self._run_id, sequence=0, timestamp=datetime.now(UTC), result_kind="item_summary", summary=summary))
+        self._emit(ItemRunCompleted(run_id=self._run_id, sequence=0, timestamp=datetime.now(UTC), result_kind="item_summary", summary=summary))
 
     def clean_temp_run_completed(self, summary: CleanTempSummary, details: CleanTempDetails) -> None:
-        self._emit(RunCompleted(run_id=self._run_id, sequence=0, timestamp=datetime.now(UTC), result_kind="clean_temp_summary", summary=summary, details=details))
+        self._emit(CleanTempRunCompleted(run_id=self._run_id, sequence=0, timestamp=datetime.now(UTC), result_kind="clean_temp_summary", summary=summary, details=details))
 ```
 
-代码文件补齐示例所需 imports，并为 `run_started`、`item_started`、`item_failed`、`run_failed` 增加对称 Writer 方法。`TaskProtocolSession.__init__()` 必须验证 `writer.run_id == run_context.run_id`。`TaskEvent` 必须包含全部七种事件；`tests/unit/protocol/test_session.py` 通过 `ProtocolOutput(StringIO()).create_jsonl_writer(run_context.run_id)` 构造唯一 session，覆盖 `run_started sequence=1 -> item_started sequence=2 -> unexpected error -> run_failed sequence=3`、writer/context run_id mismatch、double start、item 未 started、double item terminal、double run terminal、terminal 后继续事件、尚未 start 的 `fail_run()`、run_id 不变和 sequence 连续。查询错误测试断言不创建 task event，INTERNAL_ERROR 测试断言只输出一次。实现必须逐字段匹配 Task 0 已批准的协议示例，不得在本 Task 临时修改设计。
+`events.py` 定义共享 `WireTimestamp`：Pydantic 拒绝 naive datetime，把 aware datetime 转为 UTC，并由唯一 serializer 固定输出 `YYYY-MM-DDTHH:MM:SSZ`（无 offset、无小数秒）；上面所有 `datetime.now(UTC)` 都必须经该 field serializer 输出。测试覆盖 naive 拒绝、offset 输入转 UTC、秒级 `Z` 输出、无效 calendar/time 字符串拒绝。代码文件补齐示例所需 imports，并为 `run_started`、`item_started`、`item_failed`、`run_failed` 增加对称 Writer 方法。`TaskProtocolSession.__init__()` 必须验证 `writer.run_id == run_context.run_id`。`TaskEvent` 必须包含全部七种事件，其中 `run_completed` 是以 `result_kind` 区分的 `ItemRunCompleted | CleanTempRunCompleted` strict union，不定义 nullable-details 通用模型；`tests/unit/protocol/test_session.py` 通过 `ProtocolOutput(StringIO()).create_jsonl_writer(run_context.run_id)` 构造唯一 session，覆盖 `run_started sequence=1 -> item_started sequence=2 -> unexpected error -> run_failed sequence=3`、writer/context run_id mismatch、double start、item 未 started、double item terminal、double run terminal、terminal 后继续事件、尚未 start 的 `fail_run()`、run_id 不变和 sequence 连续。查询错误测试断言不创建 task event，INTERNAL_ERROR 测试断言只输出一次。实现必须逐字段匹配 Task 0 已批准的协议示例，不得在本 Task 临时修改设计。
 
 `ProtocolOutput.from_stdout_fd()` 固定执行 `protocol_fd = os.dup(1)` 后以 UTF-8、LF、line buffering 打开独立 stream；`write_json()` 只接受 Pydantic model，输出恰好一个 JSON document 加 LF。`tests/unit/protocol/test_output.py` 覆盖：创建后重定向 `sys.stdout` 或临时重定向 fd 1 时协议仍写入原 stdout、`os.write(1, ...)` 不进入协议 stream、查询单 JSON、长任务 JSONL、关闭后拒绝再次写入。`RunContext(run_id, started_at)` 与 `ProtocolOutput` 在参数解析前构造；Task 13 再覆盖 PipelineError、INTERNAL_ERROR 和 Click 参数错误均使用同一实例。
 
@@ -882,7 +895,7 @@ def from_stdout_fd(cls) -> "ProtocolOutput":
     return cls(stream=protocol_stream)
 ```
 
-- [ ] **Step 4: 验证协议和静态类型**
+- [x] **Step 4: 验证协议和静态类型**
 
 Run:
 
@@ -895,7 +908,7 @@ conda run -n literature_database mypy src/literature_pipeline/domain src/literat
 
 Expected: tests passed；Windows 与 POSIX 的查询 JSON/JSONL 都只使用 LF，每个 document/event 恰好一个末尾 LF且不出现 `\r\n`；stdout 中每行可独立 `json.loads()`；静态检查 exit code 0。
 
-- [ ] **Step 5: 提交领域契约**
+- [x] **Step 5: 提交领域契约**
 
 ```powershell
 git add src/literature_pipeline/domain src/literature_pipeline/protocol tests/unit/domain tests/unit/protocol
@@ -913,7 +926,7 @@ git commit -m "feat: define domain and JSONL contracts"
 - Create: `tests/fixtures/zotero/build_fixture.py`
 - Create: `tests/integration/zotero/test_repository.py`
 
-- [ ] **Step 1: 创建最小 Zotero SQLite fixture builder**
+- [x] **Step 1: 创建最小 Zotero SQLite fixture builder**
 
 `build_fixture.py` 使用 `sqlite3` 建立 `items`、`itemTypes`、`fields`、`itemData`、`itemDataValues`、`creators`、`itemCreators`、`creatorTypes`、`itemAttachments`、`collections`、`collectionItems` 表，并插入：两个相同 `dateModified` 的普通文献、带“Full Text”标题和主全文标记的 stored PDF、带“Supplementary”标题的 stored PDF、一个 linked PDF 和两级 collection。fixture builder 只在测试临时目录运行，不提交二进制数据库。
 
@@ -946,11 +959,11 @@ def build_zotero_db(path: Path) -> Path:
     connection.executemany(
         "INSERT INTO items VALUES (?, ?, ?, ?)",
         [
-            (1, 1, "ABCD1234", "2026-07-10T10:00:00Z"),
-            (2, 1, "EFGH5678", "2026-07-10T10:00:00Z"),
-            (3, 2, "PDF00001", "2026-07-10T10:01:00Z"),
-            (4, 2, "LINK0001", "2026-07-10T10:02:00Z"),
-            (5, 2, "PDF00002", "2026-07-10T10:03:00Z"),
+            (1, 1, "ABCD2345", "2026-07-10T10:00:00Z"),
+            (2, 1, "EFGH6789", "2026-07-10T10:00:00Z"),
+            (3, 2, "PDF23456", "2026-07-10T10:01:00Z"),
+            (4, 2, "LINK2345", "2026-07-10T10:02:00Z"),
+            (5, 2, "PDF23457", "2026-07-10T10:03:00Z"),
         ],
     )
     connection.execute("INSERT INTO fields VALUES (?, ?)", (1, "title"))
@@ -975,7 +988,7 @@ def build_zotero_db(path: Path) -> Path:
     return path
 ```
 
-- [ ] **Step 2: 写只读与分页失败测试**
+- [x] **Step 2: 写只读与分页失败测试**
 
 ```python
 import sqlite3
@@ -998,16 +1011,16 @@ def test_keyset_cursor_orders_equal_timestamps_by_item_key(tmp_path) -> None:
     repository = ZoteroRepository(build_zotero_db(tmp_path / "zotero.sqlite"))
     first = repository.list_items(limit=1)
     second = repository.list_items(limit=1, cursor=first.next_cursor)
-    assert [first.items[0].item_key, second.items[0].item_key] == ["ABCD1234", "EFGH5678"]
+    assert [first.items[0].item_key, second.items[0].item_key] == ["ABCD2345", "EFGH6789"]
 ```
 
-- [ ] **Step 3: 运行测试并确认失败**
+- [x] **Step 3: 运行测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/integration/zotero/test_repository.py -v`
 
 Expected: FAIL，缺少 repository 模块。
 
-- [ ] **Step 4: 实现只读连接、schema 检查和 keyset cursor**
+- [x] **Step 4: 实现只读连接、schema 检查和 keyset cursor**
 
 `schema.py` 集中保存必需表名、字段名和 SQL；`repository.py` 使用：
 
@@ -1090,7 +1103,7 @@ ORDER BY i.dateModified DESC, i.key ASC
 LIMIT :limit_plus_one
 ```
 
-- [ ] **Step 5: 增加 schema、cursor、特殊路径和查询限制测试并运行**
+- [x] **Step 5: 增加 schema、cursor、特殊路径和查询限制测试并运行**
 
 非法 cursor 测试捕获 `PipelineError` 并断言 `ErrorCode.INVALID_CURSOR`。URI builder 分别使用 `PureWindowsPath`/`PurePosixPath` 覆盖中文、空格、`#`、`?`、`%`、Windows drive；实际临时数据库再次验证 `mode=ro` 和 `PRAGMA query_only=1`。`limit` 仅允许 1..200，越界转换为 `INVALID_REQUEST`；schema 缺失和 SQLite OperationalError 分别映射稳定 `PipelineError`。
 
@@ -1098,7 +1111,7 @@ Run: `conda run -n literature_database python -m pytest tests/integration/zotero
 
 Expected: 所有测试通过；fixture 数据库文件 hash 在测试前后相同。
 
-- [ ] **Step 6: 提交 Zotero repository**
+- [x] **Step 6: 提交 Zotero repository**
 
 ```powershell
 git add src/literature_pipeline/zotero tests/fixtures/zotero tests/integration/zotero
@@ -1113,7 +1126,7 @@ git commit -m "feat: read personal Zotero library"
 - Create: `src/literature_pipeline/zotero/attachments.py`
 - Create: `tests/unit/zotero/test_attachments.py`
 
-- [ ] **Step 1: 写路径安全和候选选择失败测试**
+- [x] **Step 1: 写路径安全和候选选择失败测试**
 
 ```python
 from pathlib import Path
@@ -1133,7 +1146,7 @@ def attachment_row(
     *,
     title: str = "Full Text",
     kind: Literal["stored", "linked"] = "stored",
-    parent_item_key: str = "ABCD1234",
+    parent_item_key: str = "ABCD2345",
     primary: bool = False,
 ) -> AttachmentCandidate:
     return AttachmentCandidate(
@@ -1150,10 +1163,10 @@ def attachment_row(
 
 def test_discovers_by_mime_then_warns_about_extension(tmp_path: Path) -> None:
     storage = tmp_path / "storage"
-    pdf = storage / "PDF00001" / "paper.bin"
+    pdf = storage / "PDF23456" / "paper.bin"
     pdf.parent.mkdir(parents=True)
     pdf.write_bytes(b"%PDF-1.7\nfixture")
-    rows = [attachment_row("PDF00001", "paper.bin", "application/pdf")]
+    rows = [attachment_row("PDF23456", "paper.bin", "application/pdf")]
     selected = choose_default(discover_all_pdf_candidates(rows))
     assert selected is not None
     result = validate_selected_candidate(storage, selected)
@@ -1162,22 +1175,22 @@ def test_discovers_by_mime_then_warns_about_extension(tmp_path: Path) -> None:
 
 
 def test_does_not_discover_magic_only_file() -> None:
-    rows = [attachment_row("PDF00001", "paper.bin", "application/octet-stream")]
+    rows = [attachment_row("PDF23456", "paper.bin", "application/octet-stream")]
     assert discover_all_pdf_candidates(rows) == ()
 
 
 def test_linked_full_text_never_becomes_default() -> None:
     rows = [
-        attachment_row("LINK0001", None, "application/pdf", title="Publisher Full Text", kind="linked"),
-        attachment_row("PDF00002", "supplement.pdf", "application/pdf", title="Supplementary Material"),
+        attachment_row("LINK2345", None, "application/pdf", title="Publisher Full Text", kind="linked"),
+        attachment_row("PDF23457", "supplement.pdf", "application/pdf", title="Supplementary Material"),
     ]
     candidates = discover_all_pdf_candidates(rows)
-    assert choose_default(candidates).attachment_key == "PDF00002"
+    assert choose_default(candidates).attachment_key == "PDF23457"
 
 
 def test_linked_only_has_no_default() -> None:
     candidates = discover_all_pdf_candidates([
-        attachment_row("LINK0001", None, "application/pdf", title="Full Text", kind="linked"),
+        attachment_row("LINK2345", None, "application/pdf", title="Full Text", kind="linked"),
     ])
     assert choose_default(candidates) is None
 
@@ -1188,27 +1201,27 @@ def test_linked_only_has_no_default() -> None:
 )
 def test_rejects_escape_paths(tmp_path: Path, filename: str) -> None:
     with pytest.raises(PipelineError) as exc_info:
-        validate_selected_candidate(tmp_path / "storage", attachment_row("PDF00001", filename, "application/pdf"))
+        validate_selected_candidate(tmp_path / "storage", attachment_row("PDF23456", filename, "application/pdf"))
     assert exc_info.value.problem.code == ErrorCode.INVALID_STORED_ATTACHMENT_PATH
 
 
 def test_rejects_non_pdf_magic(tmp_path: Path) -> None:
     storage = tmp_path / "storage"
-    pdf = storage / "PDF00001" / "paper.pdf"
+    pdf = storage / "PDF23456" / "paper.pdf"
     pdf.parent.mkdir(parents=True)
     pdf.write_bytes(b"not a pdf")
     with pytest.raises(PipelineError) as exc_info:
-        validate_selected_candidate(storage, attachment_row("PDF00001", "paper.pdf", "application/pdf"))
+        validate_selected_candidate(storage, attachment_row("PDF23456", "paper.pdf", "application/pdf"))
     assert exc_info.value.problem.code == ErrorCode.PDF_SIGNATURE_INVALID
 ```
 
-- [ ] **Step 2: 运行测试并确认失败**
+- [x] **Step 2: 运行测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/zotero/test_attachments.py -v`
 
 Expected: FAIL，缺少候选发现和内容确认接口。
 
-- [ ] **Step 3: 实现 stored path 和 magic bytes 校验**
+- [x] **Step 3: 实现 stored path 和 magic bytes 校验**
 
 ```python
 from collections.abc import Iterable
@@ -1264,7 +1277,7 @@ def validate_selected_candidate(storage_root: Path, selected: AttachmentCandidat
         signature = stream.read(5)
     if signature != b"%PDF-":
         raise PipelineError(ErrorProblem(code=ErrorCode.PDF_SIGNATURE_INVALID, message="Selected attachment does not begin with %PDF-.", suggestion="Select a valid PDF attachment.", retryable=False))
-    warning = None if mime_pdf == extension_pdf else WarningProblem(code=WarningCode.PDF_METADATA_MISMATCH, message="PDF MIME and extension metadata differ.", suggestion="Correct the attachment metadata in Zotero.")
+    warning = None if mime_pdf == extension_pdf else WarningProblem(code=WarningCode.PDF_METADATA_MISMATCH, message="PDF MIME and extension metadata differ.", suggestion="Correct the attachment metadata in Zotero.", retryable=False)
     attachment = SelectedAttachment(**selected.model_dump(), source_path=candidate)
     warnings = () if warning is None else (warning,)
     return ResolvedAttachment(attachment=attachment, warnings=warnings)
@@ -1274,13 +1287,13 @@ def validate_selected_candidate(storage_root: Path, selected: AttachmentCandidat
 
 正式函数从 `collections.abc` 导入 `Iterable`，并在公开边界捕获 `OSError`、`RuntimeError` 和平台路径解析错误，统一转换为 `PipelineError(PDF_ATTACHMENT_NOT_ACCESSIBLE | INVALID_STORED_ATTACHMENT_PATH | ATTACHMENT_PATH_ESCAPE)`；不得把 filesystem 原生异常泄漏给 orchestrator。
 
-- [ ] **Step 4: 运行 AttachmentResolver 测试**
+- [x] **Step 4: 运行 AttachmentResolver 测试**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/zotero/test_attachments.py -v`
 
 Expected: 所有参数化用例通过。
 
-- [ ] **Step 5: 提交附件解析器**
+- [x] **Step 5: 提交附件解析器**
 
 ```powershell
 git add src/literature_pipeline/zotero/attachments.py tests/unit/zotero/test_attachments.py
@@ -1303,7 +1316,7 @@ git commit -m "feat: resolve safe Zotero stored PDFs"
 - Create: `tests/unit/conversion/test_model_fingerprint.py`
 - Create: `tests/unit/conversion/test_source_snapshot.py`
 
-- [ ] **Step 1: 写 frontmatter body-preservation 测试**
+- [x] **Step 1: 写 frontmatter body-preservation 测试**
 
 ```python
 import pytest
@@ -1335,7 +1348,7 @@ def test_missing_or_broken_frontmatter_fails() -> None:
     assert exc_info.value.problem.code == ErrorCode.FRONTMATTER_PARSE_FAILED
 ```
 
-- [ ] **Step 2: 写模型缓存增量哈希测试**
+- [x] **Step 2: 写模型缓存增量哈希测试**
 
 ```python
 from pathlib import Path
@@ -1393,7 +1406,7 @@ def test_same_relative_path_in_two_roots_does_not_collide(tmp_path: Path, mocker
 
 `tests/unit/conversion/test_source_snapshot.py` 覆盖正常 snapshot、hash 期间文件变化后重试一次、第二次仍变化时返回结构化错误，以及相同 size/mtime 但内容不同得到不同 sha256。
 
-- [ ] **Step 3: 运行测试并确认失败**
+- [x] **Step 3: 运行测试并确认失败**
 
 Run:
 
@@ -1403,7 +1416,7 @@ conda run -n literature_database python -m pytest tests/unit/vault tests/unit/co
 
 Expected: FAIL，缺少 frontmatter、manifest、fingerprint 和 source snapshot 模块。
 
-- [ ] **Step 4: 实现稳定 YAML、Manifest 校验和缓存算法**
+- [x] **Step 4: 实现稳定 YAML、Manifest 校验和缓存算法**
 
 Frontmatter 使用 `yaml.safe_load`/`safe_dump(sort_keys=False, allow_unicode=True)`，先定位两个独立的 `---\n` 分隔符，再原样拼接 body bytes。`serialize_frontmatter()` 返回开始分隔符、YAML、结束分隔符和末尾恰好一个 LF，不包含 body 前的空白行；调用方固定执行 `frontmatter_bytes + b"\n" + body_bytes`，因此 serializer 与插入分隔共同形成固定 `---\n\n` 边界。Windows 输入统一为 LF；测试覆盖普通 body 前恰好两个 LF且无额外空行、空 body、body 本身以 LF 开头时第三个 LF 属于未修改的 body，以及 metadata refresh 前后 body bytes 不变。Manifest 使用 Pydantic `extra="forbid"`，原子写入只允许 staging。
 
@@ -1453,13 +1466,13 @@ def snapshot_source_pdf(path: Path) -> SourceSnapshot:
 
 `resolve()` 捕获文件读取、stat、JSON、fsync 和 replace 的原生异常；安全重建仍失败时只抛 `PipelineError(CONVERTER_FINGERPRINT_INVALID)`。缓存损坏不得向 CLI 泄漏 `OSError`/JSON exception，也不得使用旧 aggregate 继续 skip。
 
-- [ ] **Step 5: 增加 Manifest 决策表测试**
+- [x] **Step 5: 增加 Manifest 决策表测试**
 
 参数化覆盖：source hash 变化、attachment identity 变化、converter fingerprint 变化、metadata-only 变化、article/body hash 不一致、资源缺失、全部一致 skip。断言返回枚举只允许 `FULL_CONVERSION`、`METADATA_REFRESH`、`SKIP`、`REPORT_ONLY`。
 
 同一测试阶段完整覆盖 frontmatter/metadata fingerprint：条件字段为 `None` 时省略；authors、collection keys/paths 永远为数组；DOI trim；中文、冒号、引号、换行；稳定字段顺序、UTF-8、LF、frontmatter 后固定一个空行；collection 输入顺序不同得到相同 fingerprint；authors 顺序保留。以单一 `FRONTMATTER_SOURCE_FIELDS` 映射驱动 frontmatter 和 fingerprint，测试断言每个写入字段都在 fingerprint payload 中，新增可选字段但未加入映射时测试失败。
 
-- [ ] **Step 6: 运行单元测试和类型检查**
+- [x] **Step 6: 运行单元测试和类型检查**
 
 Run:
 
@@ -1471,7 +1484,7 @@ conda run -n literature_database mypy src/literature_pipeline/vault src/literatu
 
 Expected: 所有测试通过；第二次缓存读取未调用 `_hash_file`。
 
-- [ ] **Step 7: 提交 Manifest 与模型指纹**
+- [x] **Step 7: 提交 Manifest 与模型指纹**
 
 ```powershell
 git add src/literature_pipeline/vault src/literature_pipeline/conversion/model_fingerprint.py src/literature_pipeline/conversion/source_snapshot.py tests/unit/vault tests/unit/conversion
@@ -1495,7 +1508,7 @@ git commit -m "feat: add manifests and converter fingerprints"
 - Create: `tests/marker/test_marker_compatibility.py`
 - Create: `tests/marker/test_real_marker.py`
 
-- [ ] **Step 1: 写 Marker 延迟加载测试**
+- [x] **Step 1: 写 Marker 延迟加载测试**
 
 ```python
 from pathlib import Path
@@ -1526,8 +1539,8 @@ def test_adapter_loads_converter_once_for_batch(mocker, tmp_path: Path, lock_ide
     pdf = tmp_path / "paper.pdf"
     pdf.write_bytes(b"%PDF-1.7\nfixture")
     run_workdir = TempWorkdir.create("run", lock_identity, kind=TempWorkdirKind.MARKER_WORKDIR, temp_root=tmp_path)
-    first_workdir = run_workdir.item_marker_dir("ABCD1234")
-    second_workdir = run_workdir.item_marker_dir("EFGH5678")
+    first_workdir = run_workdir.item_marker_dir("ABCD2345")
+    second_workdir = run_workdir.item_marker_dir("EFGH6789")
     adapter.convert(pdf, first_workdir)
     adapter.convert(pdf, second_workdir)
     assert factory.call_count == 1
@@ -1553,7 +1566,7 @@ def test_real_artifact_identity_inspects_once(real_path_adapter, runtime_inspect
 
 同一 Task 实现 `TempWorkdir.create(run_id, lock_identity: LockIdentity | None, kind, temp_root=None)`、原子 owner metadata、marker kind 专用的 `item_marker_dir()` 和 best-effort cleanup，owner kind 只接受 Task 2 的 `MARKER_WORKDIR`/`DIAGNOSTIC_WORKDIR`。marker kind 强制要求有效 lock identity；只读的 doctor full 可用 `lock_identity=None` 创建 diagnostic kind，但仍写进程身份 owner。Task 6 单元测试两类 owner 的完整 schema，Task 12 的 Cleaner 只消费该已冻结协议。第一个测试步骤还创建 `build_minimal_pdf.py`，使用 ReportLab `canvas.Canvas` 生成合法一页 PDF；禁止用只有 `%PDF-` 文本头的伪 PDF。
 
-- [ ] **Step 2: 写 Markdown AST 和 asset 安全测试**
+- [x] **Step 2: 写 Markdown AST 和 asset 安全测试**
 
 ```python
 import pytest
@@ -1611,13 +1624,13 @@ def test_file_url_is_always_rejected(policy: ExternalImagePolicy) -> None:
     assert exc_info.value.problem.code == ErrorCode.MARKER_OUTPUT_INVALID
 ```
 
-- [ ] **Step 3: 运行测试并确认失败**
+- [x] **Step 3: 运行测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/conversion/test_marker_adapter.py tests/unit/conversion/test_markdown.py -v`
 
 Expected: FAIL，模块尚未实现。
 
-- [ ] **Step 4: 实现 Marker 适配器**
+- [x] **Step 4: 实现 Marker 适配器**
 
 ```python
 from collections.abc import Callable
@@ -1730,7 +1743,7 @@ external_image_policy = (
 normalizer = MarkerMarkdownNormalizer(external_image_policy)
 ```
 
-- [ ] **Step 5: 实现 parser 驱动的 Markdown 规范化**
+- [x] **Step 5: 实现 parser 驱动的 Markdown 规范化**
 
 `NormalizedMarkdown` 只包含 `markdown`/`body_bytes`、canonical `assets`、`missing_assets` 和 `warnings`；不得包含 `unsafe_asset_references` 或以其他字段表达“危险引用但继续转换”。实现 `MarkerMarkdownNormalizer.__init__(external_image_policy)` 与 `normalize(markdown, assets) -> NormalizedMarkdown`：使用 `MarkdownIt("commonmark")` 解析 Markdown token；HTML token 交给 `BeautifulSoup(html_fragment, "html.parser")`；Obsidian embed 通过 markdown-it 自定义 inline rule 转成 image token。HTTP/HTTPS 在 allow 策略下保留并产生 `EXTERNAL_ASSET_REFERENCE`，在 reject 策略下抛 `MARKER_OUTPUT_INVALID`；`file://`、绝对/drive 本地路径、含 query 的本地路径和 `../` escaping path 在两种策略下都立即抛以下固定错误，不得返回正常结果：
 
@@ -1747,13 +1760,13 @@ raise PipelineError(
 
 该组件只负责图片映射、canonical asset 命名、HTML/Obsidian 转换与 external warning，不读取 generated，也不判断最终 orphan asset。对解析后的 URL 做一次 percent-decode、`\` 转 `/`、移除 fragment；query 必须在移除前判定并拒绝，不得把 query-bearing 本地路径规范化成安全路径；不得对全文使用图片正则扫描。生成后 article/body/hash、asset existence、path containment、symlink/reparse-point 和 orphan asset 校验由 Task 8 的 `GeneratedOutputValidator` 负责。`unsafe_asset_references` 只允许出现在 `GeneratedOutputValidator` 的 verify/report-only 只读结果，用于诊断已有文件，绝不参与转换阶段放行或 promotion。
 
-- [ ] **Step 6: 运行无模型单元测试**
+- [x] **Step 6: 运行无模型单元测试**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/conversion -v -m "not marker"`
 
 Expected: 单元测试通过且不创建 Marker 模型缓存目录；fake converter 的 `convert()` 可复用同一实例，`identity()` 连续调用只 inspect/hash 一次，`force_rehash=True` 触发 fingerprint cache 重新解析。
 
-- [ ] **Step 7: 运行 Marker 1.10.2 compatibility probe 与显式 smoke test**
+- [x] **Step 7: 运行 Marker 1.10.2 compatibility probe 与显式 smoke test**
 
 `tests/marker/test_marker_compatibility.py` 锁定 Marker 1.10.2，实测 `PdfConverter` 构造参数、`ConfigParser` 可用字段、`output_dir` 是否生效、artifact dict 结构、artifact config 的 `_name_or_path`/`_commit_hash`，并记录实际转换期间产生的文件位置。探针结果决定 `huggingface-hub` 和 `Pillow` 的最终直接依赖版本范围；凡生产代码直接 import 的包都必须在 `pyproject.toml` 直接声明，不依赖 Marker 的传递依赖。`tests/marker/test_real_marker.py` 必须带 `@pytest.mark.marker`，先调用 `build_minimal_pdf.py` 生成合法 PDF，再断言 Markdown 非空、图片映射可序列化。模型不存在时由测试明确 skip，只有设置 `LITERATURE_PIPELINE_ALLOW_MODEL_DOWNLOAD=1` 才允许下载。
 
@@ -1767,7 +1780,7 @@ conda run -n literature_database python -m pytest tests/marker/test_marker_compa
 
 Expected: compatibility probe 与 smoke test 通过；生成的 Markdown 不包含绝对 PDF、staging 或 Python 临时路径，并形成可验证的受控 workdir 能力记录。模型指纹测试还必须覆盖文件新增/删除、缓存 JSON 损坏、模型根变化、hash 期间文件变化、并发确定性、external-image policy 变化和 `force_rehash=True`。
 
-- [ ] **Step 8: 提交 Marker 边界**
+- [x] **Step 8: 提交 Marker 边界**
 
 ```powershell
 git add src/literature_pipeline/conversion tests/fixtures/marker tests/unit/conversion tests/marker
@@ -1784,15 +1797,15 @@ git commit -m "feat: adapt Marker and normalize markdown"
 - Create: `tests/unit/vault/test_paths.py`
 - Create: `tests/unit/vault/test_transaction_begin.py`
 
-- [ ] **Step 1: 写首次 item root、begin 顺序与失败测试**
+- [x] **Step 1: 写首次 item root、begin 顺序与失败测试**
 
 ```python
 def test_begin_creates_item_root_for_first_import(transaction_manager, vault, lock) -> None:
-    item_dir = vault / "_items" / "ABCD1234"
+    item_dir = vault / "_items" / "ABCD2345"
     assert not item_dir.exists()
 
     handle = transaction_manager.begin(
-        vault, "ABCD1234", "r1", TransactionOperation.FULL_CONVERSION, lock,
+        vault, "ABCD2345", "r1", TransactionOperation.FULL_CONVERSION, lock,
     )
 
     assert item_dir.is_dir()
@@ -1801,7 +1814,7 @@ def test_begin_creates_item_root_for_first_import(transaction_manager, vault, lo
 
 
 def test_begin_writes_journal_before_creating_staging(transaction_manager, vault, lock, mocker) -> None:
-    item_dir = vault / "_items" / "ABCD1234"
+    item_dir = vault / "_items" / "ABCD2345"
     original_mkdir = Path.mkdir
 
     def assert_journal_then_mkdir(path: Path, *args, **kwargs) -> None:
@@ -1810,27 +1823,27 @@ def test_begin_writes_journal_before_creating_staging(transaction_manager, vault
         original_mkdir(path, *args, **kwargs)
 
     mocker.patch.object(Path, "mkdir", autospec=True, side_effect=assert_journal_then_mkdir)
-    handle = transaction_manager.begin(vault, "ABCD1234", "r1", TransactionOperation.FULL_CONVERSION, lock)
+    handle = transaction_manager.begin(vault, "ABCD2345", "r1", TransactionOperation.FULL_CONVERSION, lock)
     assert handle.staging_dir == item_dir / ".staging-r1"
 
 
 def test_begin_staging_mkdir_failure_keeps_recovery_evidence(transaction_manager, vault, lock, mocker) -> None:
-    item_dir = vault / "_items" / "ABCD1234"
+    item_dir = vault / "_items" / "ABCD2345"
     mocker.patch.object(transaction_manager, "_mkdir_staging", side_effect=OSError("disk"))
     with pytest.raises(PipelineError):
-        transaction_manager.begin(vault, "ABCD1234", "r1", TransactionOperation.FULL_CONVERSION, lock)
+        transaction_manager.begin(vault, "ABCD2345", "r1", TransactionOperation.FULL_CONVERSION, lock)
     assert (item_dir / ".transaction.json").is_file()
 ```
 
 同组测试还必须覆盖：空 item key、`.`、`..`、`../x`、含 `/`、含反斜杠、drive/绝对路径和不匹配 `^[23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8}$` 的 Zotero item key 均拒绝；`_items` 或其父路径为 symlink/junction/reparse escape；output root 不可写；item root mkdir 失败返回 `OUTPUT_ROOT_NOT_WRITABLE` 或 `PATH_OUTSIDE_VAULT`；journal 原子写失败保留安全空 item root、返回 `TRANSACTION_JOURNAL_WRITE_FAILED` 且不创建 staging；staging mkdir 失败保留 journal；已有活动 journal 拒绝 begin；空 item root 可由后续 begin 安全复用；run_id 与 `.staging-<run-id>` 一致；未持有正确锁时拒绝；`mark_staging_validated()` 从 `staging_created` 更新 journal，以及不同 run_id/operation/item_dir/staging_dir 的非当前 handle 不能更新 journal。
 
-- [ ] **Step 2: 运行测试并确认失败**
+- [x] **Step 2: 运行测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/vault/test_paths.py tests/unit/vault/test_transaction_begin.py -v`
 
 Expected: FAIL，最小 transaction 模块尚不存在。
 
-- [ ] **Step 3: 实现最小 begin 与 validated 状态**
+- [x] **Step 3: 实现最小 begin 与 validated 状态**
 
 ```python
 class TransactionManager:
@@ -1854,7 +1867,7 @@ class TransactionManager:
 
 `mark_staging_validated()` 重新验证磁盘锁、journal 与完整 handle identity，只允许当前 `staging_created` handle 原子更新为 `staging_validated`。本 Task 暂不实现 backup move、promotion、rollback、completed-invalid recovery 或完整恢复矩阵，这些保留到 Task 9。
 
-- [ ] **Step 4: 运行并提交最小事务启动**
+- [x] **Step 4: 运行并提交最小事务启动**
 
 ```powershell
 conda run -n literature_database python -m pytest tests/unit/vault/test_paths.py tests/unit/vault/test_transaction_begin.py -v
@@ -1878,7 +1891,7 @@ Expected: Task 8 开始前，`TransactionManager.begin()` 与 `mark_staging_vali
 - Create: `tests/unit/vault/test_generated_validator.py`
 - Create: `tests/unit/vault/test_metadata_sync.py`
 
-- [ ] **Step 1: 写确定性输出和 external policy 贯通测试**
+- [x] **Step 1: 写确定性输出和 external policy 贯通测试**
 
 构造含同名图片、重复引用、中文/空格图片名、Markdown/HTML/Obsidian 图片和 HTTP/HTTPS image 的 `MarkerResult`。两次调用 `OutputBuilder.prepare()`，断言 article/assets/manifest/hash 完全相同；allow 策略的 `EXTERNAL_ASSET_REFERENCE` 进入 `PreparedOutput.warnings`，reject 策略已在 normalizer 失败。orphan asset 另由 GeneratedOutputValidator fixture 验证并产生 `ORPHAN_ASSET_FOUND`；策略变化必须改变 converter fingerprint。
 
@@ -1893,11 +1906,11 @@ def test_output_builder_is_byte_deterministic(builder, marker_result, context) -
     assert first.manifest.outputs.asset_count == len(first.assets)
 ```
 
-- [ ] **Step 2: 固定 canonical 图片与 frontmatter 规则**
+- [x] **Step 2: 固定 canonical 图片与 frontmatter 规则**
 
 Marker 图片统一编码为 PNG。`OutputBuilder` 对原始名称做 Unicode NFC 和 `/` 规范化，按 `(normalized_name, content_sha256, original_index)` 排序并命名 `image-NNNN.png`。重复引用不重复消费，同名同 hash 去重，同名异内容按 source identity 映射，无法唯一映射则 `AMBIGUOUS_ASSET_REFERENCE`。`OutputBuilder` 固定执行 `frontmatter_bytes = serialize_frontmatter(...)` 和 `article_bytes = frontmatter_bytes + b"\n" + body_bytes`；serializer 尾部恰好一个 LF，普通 body 前恰好两个连续 LF且没有额外空行，body 自身以 LF 开头时不得吞掉或折叠该 body-owned LF。
 
-- [ ] **Step 3: 实现 PreparedOutput、OutputBuilder 与 MetadataSynchronizer**
+- [x] **Step 3: 实现 PreparedOutput、OutputBuilder 与 MetadataSynchronizer**
 
 ```python
 class OutputBuilder:
@@ -1911,7 +1924,7 @@ class OutputBuilder:
 
 OutputBuilder 只在内存组装，不创建 staging/generated/journal，也不重新 stat/hash PDF。MetadataSynchronizer 严格解析现有 frontmatter，只替换 metadata，保持 body bytes、assets、`converted_at`，并使用同一 `SourceSnapshot` 更新 source/hash/fingerprint/`metadata_refreshed_at`。测试覆盖 Windows CRLF 输入统一为 LF、空 body、以 LF 开头的 body，以及 refresh 后 body bytes 不变。
 
-- [ ] **Step 4: 实现受登记 staging 的 VaultExporter**
+- [x] **Step 4: 实现受登记 staging 的 VaultExporter**
 
 ```python
 class VaultExporter:
@@ -1925,7 +1938,7 @@ class VaultExporter:
 
 Exporter 只接受 Task 7 `begin()` 返回的完整 `TransactionHandle`，写入前逐项验证：`handle.run_id == lock.run_id`；`handle.staging_dir` 是 `handle.item_dir` 的直接子目录且名称恰为 `.staging-<run-id>`；当前 journal 的 `run_id/operation/state/staging_dir` 分别等于 handle 的 `run_id/operation/staging_created/staging_dir`；staging real path 未逃逸。随后写 `article.md`、`assets/`、`manifest.json`，不得根据裸路径推断事务、不得自行决定目录名、创建 transaction root、写 journal、验证 generated 或 promotion。测试覆盖正常 handle、错误 run_id、错误 operation、非当前 journal、staging 路径被替换、其他 item 的 handle 和 lock ownership mismatch；未登记目录、中断写入和 manifest 写入前失败均保留 journal/staging 供 Task 9 recovery。
 
-- [ ] **Step 5: 实现唯一 generated 文件系统校验器**
+- [x] **Step 5: 实现唯一 generated 文件系统校验器**
 
 ```python
 class GeneratedOutputValidator:
@@ -1934,7 +1947,7 @@ class GeneratedOutputValidator:
 
 它唯一负责 article hash、body hash、frontmatter、asset existence/count、Markdown 图片引用、path containment、symlink/junction/reparse point 和 orphan asset；warnings 原样进入 `ValidationResult.warnings`。它不改写 Markdown。verify/report-only 的只读报告可包含 `unsafe_asset_references` 以诊断已有文件；转换 staging 中发现同类危险引用时 `ValidationResult` 必须 invalid，绝不允许 promotion。`ManifestStore` 只验证 manifest 自身，`VaultExporter` 不提供 validate facade；调用方直接调用 `GeneratedOutputValidator.validate()`。
 
-- [ ] **Step 6: 运行输出链测试并提交**
+- [x] **Step 6: 运行输出链测试并提交**
 
 ```powershell
 conda run -n literature_database python -m pytest tests/unit/conversion/test_output_builder.py tests/unit/vault/test_exporter.py tests/unit/vault/test_generated_validator.py tests/unit/vault/test_metadata_sync.py -v
@@ -1956,7 +1969,7 @@ Expected: Task 8 可独立调用 Task 7 的 begin/write/validate/mark 链；cano
 - Create: `tests/unit/locking/test_write_lock.py`
 - Create: `tests/integration/vault/test_transaction.py`
 
-- [ ] **Step 1: 写锁互斥、所有权和 journal 原子性测试**
+- [x] **Step 1: 写锁互斥、所有权和 journal 原子性测试**
 
 ```python
 import json
@@ -1996,7 +2009,7 @@ def test_second_writer_cannot_acquire_same_vault(tmp_path: Path) -> None:
 
 同组锁测试覆盖 non-owner release、missing-lock warning、不同 Vault 可并行、Vault symlink/别名归一化、PID reuse、损坏 JSON、file identity mismatch 和删除权限失败。Task 7 的 begin 顺序与 handle 测试不得移回本 Task。
 
-- [ ] **Step 2: 写状态恢复参数化测试**
+- [x] **Step 2: 写状态恢复参数化测试**
 
 ```python
 import pytest
@@ -2018,13 +2031,13 @@ def test_recovery_matrix(transaction_case, state, generated, staging, backup, ex
     assert case.manager.apply_recovery(inspection, None, case.lock_identity).action == expected
 ```
 
-- [ ] **Step 3: 运行测试并确认失败**
+- [x] **Step 3: 运行测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/locking tests/integration/vault/test_transaction.py -v`
 
 Expected: FAIL，locking 模块和完整 recovery 尚未实现；Task 7 的最小 begin 测试保持通过。
 
-- [ ] **Step 4: 实现进程身份、原子锁并扩展完整事务**
+- [x] **Step 4: 实现进程身份、原子锁并扩展完整事务**
 
 `process_identity.py` 使用 `psutil.Process(pid).create_time()`，UTC 序列化保留微秒。`SimpleWriteLock.acquire()` 使用 `os.O_CREAT | os.O_EXCL | os.O_WRONLY` 原子建锁并 flush/fsync；其 metadata schema 必须与 Task 7 `TransactionManager` 已验证的锁 fixture 完全一致，集成测试先真实 acquire，再调用 begin/mark/promote。release 固定执行 read -> schema validate -> run_id/pid/process_started_at compare -> file identity compare -> unlink，禁止直接删除。`inspect()`/`clear_stale()` 使用 Task 2 的枚举结果；双次读取变化、metadata 损坏或进程身份不确定时保留锁。
 
@@ -2032,13 +2045,13 @@ Task 9 在 Task 7 已通过测试的 `begin()`/`mark_staging_validated()` 上扩
 
 `promote(handle, lock)` 只接受状态为 `STAGING_VALIDATED` 的同一 handle；每个文件操作前写 pending，操作成功后写 applied。路径只能是 handle 中的 `.staging-<run-id>`、对应 `.backup-<run-id>` 和固定 journal。promotion 将 staging 整体重命名为 `generated/`；旧 generated 整体重命名为 backup。
 
-- [ ] **Step 5: 实现两阶段恢复决策映射**
+- [x] **Step 5: 实现两阶段恢复决策映射**
 
 `inspect_recovery(item_dir, lock)` 只检查 journal、generated/staging/backup 的存在性和验证结果，并返回是否需要 source context；它不得猜测 source 是否可访问。orchestrator 在 `requires_source_check=True` 时必须通过 Task 11 的 `_resolve_recovery_source()` 构造真实可达的 `RecoverySourceContext(accessible, source=SourceSnapshot | None)`，随后调用 `apply_recovery(inspection, source, lock)`。每个状态使用独立 handler；未列出的组合统一抛 `PipelineError(TRANSACTION_STATE_MISMATCH)`，多个 staging/backup 不猜测。
 
 `completed + invalid generated` 的固定矩阵：source accessible 且无 backup 时，把 completed-invalid journal 原子保留为 `.transaction.completed-invalid-<run-id>.json` 并允许新转换；source unavailable 返回 `TRANSACTION_RECOVERY_REQUIRED`；存在唯一 backup 时不自动覆盖，返回人工恢复；多个 backup 返回 `TRANSACTION_STATE_MISMATCH`。`rollback_failed` 与损坏 journal 保留全部现场并禁止新事务。新 journal 的 `recovery_evidence` 引用 evidence 文件；新转换成功且 generated 验证通过后才清理，失败时保留。
 
-- [ ] **Step 6: 完成崩溃注入矩阵**
+- [x] **Step 6: 完成崩溃注入矩阵**
 
 参数化 fixture builder 生成以下笛卡尔维度，但只保留设计定义的合法组合和必须拒绝的非法组合：`operation={full_conversion,metadata_refresh}`、`had_previous_generated={true,false}`、11 个 journal state、generated/staging/backup 的 `{absent,valid,invalid}`，以及 staging/backup 的 `{one,multiple}`。崩溃注入覆盖 journal 写入前、journal 写入后/staging 创建前、staging 创建后/article 写入前、article 写入中、manifest 写入前、staging 验证前、`staging_validated` journal 写入前后，以及后续每个 pending/applied 边界。
 
@@ -2048,7 +2061,7 @@ Run: `conda run -n literature_database python -m pytest tests/integration/vault/
 
 Expected: 状态和崩溃矩阵全部通过。
 
-- [ ] **Step 7: 提交锁与完整事务管理器**
+- [x] **Step 7: 提交锁与完整事务管理器**
 
 ```powershell
 git add src/literature_pipeline/locking src/literature_pipeline/vault/transaction.py tests/unit/locking tests/integration/vault/test_transaction.py
@@ -2066,43 +2079,43 @@ git commit -m "feat: add locking and crash-safe transaction recovery"
 
 本 Task 只集成 Task 8 已实现的 `MetadataSynchronizer`、`VaultExporter` 和 `GeneratedOutputValidator`，不得重新实现其基础逻辑；职责限于 notes 首次初始化/删除后不重建、notes warning 合并，以及 metadata refresh 的完整 transaction integration。
 
-- [ ] **Step 1: 写 notes 所有权测试**
+- [x] **Step 1: 写 notes 所有权测试**
 
 ```python
 from literature_pipeline.vault.notes import initialize_notes_after_commit
 
 
 def test_notes_are_created_once_and_never_overwritten(tmp_path, lock_identity) -> None:
-    item = tmp_path / "_items" / "ABCD1234"
-    first = initialize_notes_after_commit(item, "ABCD1234", lock_identity, full_conversion_committed=True, had_historical_success_manifest=False)
+    item = tmp_path / "_items" / "ABCD2345"
+    first = initialize_notes_after_commit(item, "ABCD2345", lock_identity, full_conversion_committed=True, had_historical_success_manifest=False)
     assert first.created is True
     assert first.warnings == ()
     notes = item / "notes.md"
     notes.write_text("用户内容", encoding="utf-8")
-    assert initialize_notes_after_commit(item, "ABCD1234", lock_identity, full_conversion_committed=True, had_historical_success_manifest=True).created is False
+    assert initialize_notes_after_commit(item, "ABCD2345", lock_identity, full_conversion_committed=True, had_historical_success_manifest=True).created is False
     assert notes.read_text(encoding="utf-8") == "用户内容"
 
 
 def test_deleted_notes_are_not_recreated_by_automatic_flow(tmp_path, lock_identity) -> None:
-    item = tmp_path / "_items" / "ABCD1234"
+    item = tmp_path / "_items" / "ABCD2345"
     item.mkdir(parents=True)
-    initialize_notes_after_commit(item, "ABCD1234", lock_identity, full_conversion_committed=True, had_historical_success_manifest=True)
+    initialize_notes_after_commit(item, "ABCD2345", lock_identity, full_conversion_committed=True, had_historical_success_manifest=True)
     assert not (item / "notes.md").exists()
 ```
 
-- [ ] **Step 2: 固定 notes 历史状态规则**
+- [x] **Step 2: 固定 notes 历史状态规则**
 
 `initialize_notes_after_commit()` 返回 `NotesInitializationResult`。`had_historical_success_manifest` 在新事务前计算：当前有效 success manifest、唯一有效 backup 或当前 recovery evidence 任一存在即为 true。自动 notes 初始化只在 `full_conversion_committed and not had_historical_success_manifest and not notes_path.exists()` 时执行。创建使用排他模式；失败返回 `created=False` 和 `NOTES_INITIALIZATION_FAILED` warning，不改变已提交 generated。metadata refresh、force 重转和 verify 不调用自动初始化；`init-notes` 是唯一显式重建入口。
 
-- [ ] **Step 3: 补齐八种 notes 测试**
+- [x] **Step 3: 补齐八种 notes 测试**
 
 覆盖首次成功创建、创建失败但转换成功、用户编辑后 force 不覆盖、用户删除后普通转换/metadata refresh/force 均不重建、`init-notes` 显式创建、已有 notes 时 `init-notes` 不覆盖。
 
-- [ ] **Step 4: 验证 metadata-only 完整事务**
+- [x] **Step 4: 验证 metadata-only 完整事务**
 
 集成测试通过 MetadataSynchronizer 生成 PreparedOutput，随后执行 `TransactionManager.begin(vault, item_key, ...)` -> `VaultExporter.write_staging(handle, ...)` -> `GeneratedOutputValidator.validate()` -> `mark_staging_validated()` -> `promote(handle)`；将 metadata、validator、promotion 和 notes warnings 经 `merge_warnings()` 合并。断言 body bytes 和 assets 不变、`converted_at` 不变、`metadata_refreshed_at` 更新、旧 generated 在失败时恢复、notes/derived hash 不变。
 
-- [ ] **Step 5: 运行并提交 Task 10**
+- [x] **Step 5: 运行并提交 Task 10**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/vault/test_notes.py tests/integration/vault/test_metadata_transaction.py -v`
 
@@ -2122,23 +2135,23 @@ git commit -m "feat: preserve notes and metadata body ownership"
 - Create: `tests/unit/conversion/test_orchestrator.py`
 - Create: `tests/integration/conversion/test_conversion_flow.py`
 
-- [ ] **Step 1: 写增量决策、显式 refresh 和 Marker 失败测试**
+- [x] **Step 1: 写增量决策、显式 refresh 和 Marker 失败测试**
 
 使用 fake repository、resolver、converter、OutputBuilder、VaultExporter、transaction 和 manifest store：首次转换断言 converter 收到 item workdir；相同 source/converter/output 断言 skip；自动 metadata-only 决策不调用 Marker；显式 `refresh_metadata()` 不调用 Marker且不自动回退 full conversion；Marker 抛 `PipelineError` 时旧 generated hash 不变。另构造单项同时产生 `PDF_METADATA_MISMATCH`、`EXTERNAL_ASSET_REFERENCE`、`ORPHAN_ASSET_FOUND`、`BACKUP_CLEANUP_PENDING`、`NOTES_INITIALIZATION_FAILED`，断言去重后按来源顺序进入 item terminal，summary 计入 `succeeded_with_warnings`。
 
 ```python
 def test_matching_fingerprints_skip_without_marker(orchestrator, converter, lock_identity, tmp_path) -> None:
     outcome = orchestrator.convert_one(
-        request_for("ABCD1234"),
+        request_for("ABCD2345"),
         lock_identity,
-        tmp_path / "run-workdir" / "ABCD1234",
+        tmp_path / "run-workdir" / "ABCD2345",
     )
     assert outcome.kind == "skipped"
     assert outcome.reason == "fingerprints_match"
     converter.convert.assert_not_called()
 ```
 
-- [ ] **Step 2: 实现纯协调流程**
+- [x] **Step 2: 实现纯协调流程**
 
 `convert_one()` 固定执行：验证 lock -> inspect recovery -> 必要时 `_resolve_recovery_source()` -> apply recovery -> 补齐 metadata/attachment/source snapshot -> converter identity -> manifest/output validation -> decision。full 分支必须先在系统 workdir 完成 Marker convert 与 `OutputBuilder.prepare()`，仅在准备写 Vault 时 begin transaction；metadata 分支也先完成 `MetadataSynchronizer.prepare()`，再使用同一 begin/write/validate/mark/promote 链。Orchestrator 不拼 YAML、不重命名图片、不执行底层 rename/unlink、不发现 Marker 模型目录。所有测试调用 `convert_one()` 都必须显式传入 `tmp_path / "run-workdir" / item_key`，workdir 不得改成 optional。
 
@@ -2191,7 +2204,7 @@ def _resolve_recovery_source(
 
 `_full_conversion()` 固定调用顺序：`converter.convert(source_path, workdir)` -> `OutputBuilder.prepare()` -> `TransactionManager.begin(request.vault, request.item_key, ..., FULL_CONVERSION)` -> `write_staging(handle, ...)` -> `GeneratedOutputValidator.validate(handle.staging_dir, prepared.manifest)` -> `mark_staging_validated()` -> `promote(handle)` -> notes initialization。Marker 或 OutputBuilder 失败时不得存在 journal/staging；begin 后失败才按事务恢复。最终 warnings 只通过 `merge_warnings()` 按 recovery、attachment、output normalization、generated validation、promotion、notes、startup/logging 顺序合并；external-image allow warning 由 output normalization 进入 item terminal。任何 begin 后失败不得丢弃已创建的 journal/staging evidence。
 
-- [ ] **Step 3: 完整实现显式 refresh-metadata**
+- [x] **Step 3: 完整实现显式 refresh-metadata**
 
 ```python
 def refresh_metadata(self, request: RefreshRequest, lock: LockIdentity) -> ItemOutcome:
@@ -2240,13 +2253,13 @@ def refresh_metadata(self, request: RefreshRequest, lock: LockIdentity) -> ItemO
 
 显式 refresh 固定先 recovery、再检查 generated，不调用 `converter.identity()` 或 `converter.convert()`，也不自动回退 full conversion。测试构造 `journal=backup_moved + generated absent + backup/staging present`，断言先恢复旧 generated 后完成 metadata refresh，而非返回 `GENERATED_OUTPUT_NOT_FOUND`。成功时 body bytes 与 `converted_at` 不变，更新 `metadata_refreshed_at` 和 metadata fingerprint，并使用完整 begin/staging/validated/promotion 事务。
 
-- [ ] **Step 4: 完成核心集成场景**
+- [x] **Step 4: 完成核心集成场景**
 
 自动测试完整转换、重复 skip 前重新 snapshot、相同 size/mtime 不同内容重转、单次 snapshot 不重复读取 PDF、自动 metadata-only、显式 refresh 正常与 backup_moved recovery、generated 缺失、manifest/frontmatter/body 损坏、source 不可访问、attachment identity 变化、Marker mock 断言未调用、八类 converter 字段变化、article/asset/symlink 损坏、warning 聚合和 release 前 item terminal 保留。输出损坏不得 skip。
 
 `ConversionOrchestrator.__init__()` 接收 `startup_warnings: tuple[WarningProblem, ...]`，由 composition root 传入日志 retention/初始化产生的 warnings；所有 item 通过 `merge_warnings` 在最后一组聚合它们。配置集成用例从环境构造真实 Settings/container：自定义 `output_root` 改变 item 输出位置；Marker options 改变 converter fingerprint；`allow_external_images=false` 使 HTTP image 阻塞而 true 产生 warning；Zotero DB/data 指向 fixture；日志轮换值传入 logging setup。由此证明插件暴露的每个 Phase 1 设置都会作用于 Python 运行时。
 
-- [ ] **Step 5: 运行并提交 Task 11**
+- [x] **Step 5: 运行并提交 Task 11**
 
 Run:
 
@@ -2274,7 +2287,7 @@ git commit -m "feat: orchestrate incremental conversions"
 - Create: `tests/integration/diagnostics/test_verifier.py`
 - Create: `tests/integration/diagnostics/test_cleaner.py`
 
-- [ ] **Step 1: 写 doctor 模型下载边界测试**
+- [x] **Step 1: 写 doctor 模型下载边界测试**
 
 ```python
 def test_basic_doctor_never_loads_marker(doctor, marker) -> None:
@@ -2305,7 +2318,7 @@ def test_clear_stale_lock_delegates_to_lock_service(doctor, write_lock, vault) -
     write_lock.clear_stale.assert_called_once_with(vault)
 ```
 
-- [ ] **Step 2: 写 verify hash 不采纳测试**
+- [x] **Step 2: 写 verify hash 不采纳测试**
 
 ```python
 def test_repair_does_not_adopt_modified_body(verifier, item_fixture) -> None:
@@ -2319,7 +2332,7 @@ def test_repair_does_not_adopt_modified_body(verifier, item_fixture) -> None:
 
 该测试文件明确包含：source 可访问时 full conversion；article hash 变化但 body 相同时 metadata refresh；损坏 journal 只报告；多个 backup 不猜测；`notes.md`/`derived/` bytes 不变。
 
-- [ ] **Step 3: 写 clean-temp 保守删除测试**
+- [x] **Step 3: 写 clean-temp 保守删除测试**
 
 创建 completed+valid、completed+invalid、active PID、rollback_failed、unknown owner 五类临时目录；只允许删除 completed+valid 的匹配残留，其他进入 `skipped_active` 或 `skipped_uncertain`。
 
@@ -2338,15 +2351,15 @@ Cleaner 对 `marker_workdir` 与 `diagnostic_workdir` 使用同一验证流程�
 
 转换命令调用 `TempWorkdir.create(run_id, lock_identity, kind=MARKER_WORKDIR)`，验证 lock 属于当前命令 Vault 后创建目录；MarkerAdapter 只接收已创建的 item marker dir，不自行选择系统路径。若 `doctor --full` 需要临时目录，固定调用 `TempWorkdir.create(run_id, None, kind=DIAGNOSTIC_WORKDIR)` 创建 `<system-temp>/literature-pipeline/<run-id>/` 并写 diagnostic owner，不得写 Vault 文献。
 
-clean-temp 测试必须解析最终 `RunCompleted(result_kind="clean_temp_summary")`，验证 `CleanTempSummary` 和 details；不得使用五类 item summary。
+clean-temp 测试必须解析最终 `CleanTempRunCompleted(result_kind="clean_temp_summary")`，验证 `CleanTempSummary` 和 details；不得使用五类 item summary。
 
-- [ ] **Step 4: 运行测试并确认失败**
+- [x] **Step 4: 运行测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/diagnostics tests/integration/diagnostics -v`
 
 Expected: FAIL，diagnostics 模块不存在。
 
-- [ ] **Step 5: 实现三个服务**
+- [x] **Step 5: 实现三个服务**
 
 - Doctor 基础模式只检查 import spec、路径、SQLite、Vault、磁盘、锁和 journal；full 模式才加载模型。检查正常执行但某项不通过时返回 `DoctorResponse(ok=False, checks=...)`，不得增加 `DoctorResponse.error`。参数非法或服务无法执行时抛 `PipelineError`，由查询入口包装为 `QueryErrorResponse`，包括 `INVALID_REQUEST`、`ZOTERO_DB_UNREADABLE`、`VAULT_NOT_ACCESSIBLE`、`INTERNAL_ERROR`。`clear_stale_lock=True` 时必须实际调用 `write_lock.clear_stale(vault)` 并把结果映射为 check；active、metadata invalid、process identity unavailable、双读变化和删除失败都保留锁文件。
 - Verifier 默认只读；repair 先获取写锁，只执行确定性 recovery、manifest migration、metadata refresh 或 full conversion。
@@ -2356,13 +2369,13 @@ Expected: FAIL，diagnostics 模块不存在。
 
 `verify --repair` 决策必须直接编码为枚举分支，不允许“重新计算后写回当前 article/body hash”的代码路径。
 
-- [ ] **Step 6: 运行诊断测试**
+- [x] **Step 6: 运行诊断测试**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/diagnostics tests/integration/diagnostics -v`
 
 Expected: 所有诊断、repair、stale-lock 调用链、临时目录 owner、独立 clean-temp summary、日志脱敏、保留天数和清理安全测试通过。
 
-- [ ] **Step 7: 提交诊断服务**
+- [x] **Step 7: 提交诊断服务**
 
 ```powershell
 git add src/literature_pipeline/diagnostics tests/unit/diagnostics tests/integration/diagnostics
@@ -2387,7 +2400,7 @@ git commit -m "feat: add safe diagnostics and repair"
 - Create: `tests/support/entrypoint_probe.py`
 - Create: `tests/integration/cli/test_task_commands.py`
 
-- [ ] **Step 1: 写查询命令 JSON 测试**
+- [x] **Step 1: 写查询命令 JSON 测试**
 
 ```python
 import json
@@ -2427,13 +2440,13 @@ def test_invalid_cursor_returns_stable_json_error() -> None:
     assert json.loads(stdout)["error"]["code"] == "INVALID_CURSOR"
 ```
 
-- [ ] **Step 2: 写长任务 JSONL 测试**
+- [x] **Step 2: 写长任务 JSONL 测试**
 
 ```python
 def test_convert_emits_single_item_terminal_and_run_terminal(monkeypatch, fake_container, tmp_path) -> None:
     monkeypatch.setattr("literature_pipeline.cli.dependencies.build_container", lambda: fake_container)
     exit_code, stdout = invoke_operational(
-        ["convert", "--item-key", "ABCD1234", "--vault", str(tmp_path)],
+        ["convert", "--item-key", "ABCD2345", "--vault", str(tmp_path)],
     )
     assert exit_code == 0
     rows = [json.loads(line) for line in stdout.splitlines()]
@@ -2443,19 +2456,19 @@ def test_convert_emits_single_item_terminal_and_run_terminal(monkeypatch, fake_c
     assert rows[-1]["event"] == "run_completed"
 ```
 
-- [ ] **Step 3: 写真实入口 subprocess 错误协议测试**
+- [x] **Step 3: 写真实入口 subprocess 错误协议测试**
 
 `tests/unit/cli/test_run_cli.py` 直接调用 `run_cli(args, ProtocolOutput(StringIO()), run_context)`；`tests/integration/cli/test_entrypoints.py` 用 `subprocess.run()` 分别启动 `literature-pipeline` 和 `sys.executable -m literature_pipeline`。三种路径参数化覆盖缺少 `--vault`、未知参数、非法整数、损坏 request file、query `PipelineError`、task `PipelineError` 和 unexpected exception；`run_cli()` 与两个真实入口必须得到相同 exit code 和等价 payload，且 stdout 不含 usage/traceback。裸 CliRunner app 调用不得用于证明参数解析错误经过 main wrapper。
 
 `tests/support/entrypoint_probe.py` 只允许从 repository test root 加载：它先把 composition root 的一个依赖替换为抛 `RuntimeError("probe")` 的函数，再通过 `runpy.run_module("literature_pipeline", run_name="__main__")` 进入同一个包级 `main()`；subprocess 断言输出 `INTERNAL_ERROR` 且 traceback 只在脱敏日志/stderr。该 probe 不注册 console script，不增加生产 CLI 参数或环境开关。
 
-- [ ] **Step 4: 运行 CLI 测试并确认失败**
+- [x] **Step 4: 运行 CLI 测试并确认失败**
 
 Run: `conda run -n literature_database python -m pytest tests/unit/cli tests/integration/cli -v`
 
 Expected: FAIL，CLI app 尚不存在。
 
-- [ ] **Step 5: 实现显式 app 和命令模块**
+- [x] **Step 5: 实现显式 app 和命令模块**
 
 `app.py` 抽出生产与测试共用入口：
 
@@ -2558,7 +2571,7 @@ if __name__ == "__main__":
 
 composition root 捕获 `pydantic.ValidationError` 并转换为 `PipelineError(INVALID_REQUEST)`，message 只包含字段级摘要，不回显密钥或完整本机路径。由此 CLI 正常错误路径只处理 PipelineError；unexpected fallback 仅用于编程缺陷和未预见第三方异常。
 
-- [ ] **Step 6: 注册全部命令和参数**
+- [x] **Step 6: 注册全部命令和参数**
 
 必须实现：
 
@@ -2578,7 +2591,7 @@ clean-temp --vault
 
 参数错误集成测试覆盖：缺少 `--vault`、`verify --all` 与 `--item-key` 同时出现、rehash 未配 full、batch JSON 语法/schema 错误、attachment key、cursor、limit 越界和未知参数。CliRunner 只用于 callback 参数绑定、成功路径、Typer command 注册、`--help` 和 `--version`；参数解析错误协议优先测试 `run_cli()` 与 subprocess。额外测试临时重定向 Python stdout 和 fd 1，断言正常查询、正常 JSONL、PipelineError、INTERNAL_ERROR 与参数解析错误仍写入同一个原 stdout 协议 stream，且 `ProtocolOutput` 关闭后不能重复写。每次 operational command 都断言 stdout 可按查询 JSON或逐行 JSONL 解析，不含 usage/traceback。
 
-- [ ] **Step 7: 验证批量 workdir、计数和锁释放**
+- [x] **Step 7: 验证批量 workdir、计数和锁释放**
 
 集成测试覆盖：每个写命令以及 `verify --repair` 开始时只获取一次 Vault lock。convert/convert-batch 获取锁后创建一个 run TempWorkdir，为每项创建独立 item marker dir 并传给 orchestrator；同一 container/MarkerAdapter 顺序处理 batch，单项失败后继续。命令在 finally 中先尽力清理 run workdir，再 release lock；workdir 清理失败加入 logging/startup warnings 或留给 clean-temp，不改变已产生的 item terminal。`refresh-metadata` 不创建 Marker workdir。全部 item terminal 后 release；release 成功才发 `run_completed`。五类 summary 由 item warnings 是否为空决定，release 失败最终只发 `run_failed`。
 
@@ -2594,7 +2607,7 @@ conda run -n literature_database python -m literature_pipeline --version
 
 Expected: 测试通过；console script 与 `python -m literature_pipeline` 的 help、version 和 operational command 行为等价并列出九个命令。`--help`、`--version` 和 shell completion 明确断言人类可读文本；其余命令 stdout 严格为 JSON/JSONL。文档、插件和生产 subprocess 不再使用旧的内部 CLI module 路径。
 
-- [ ] **Step 8: 提交 CLI**
+- [x] **Step 8: 提交 CLI**
 
 ```powershell
 git add src/literature_pipeline/__main__.py src/literature_pipeline/cli tests/unit/cli tests/integration/cli tests/support/entrypoint_probe.py
@@ -2617,7 +2630,7 @@ git commit -m "feat: expose pipeline CLI commands"
 - Create: `obsidian-plugin/tests/cli-client.test.ts`
 - Create: `obsidian-plugin/tests/request-file-manager.test.ts`
 
-- [ ] **Step 1: 创建插件构建配置**
+- [x] **Step 1: 创建插件构建配置**
 
 `manifest.json`：
 
@@ -2660,7 +2673,7 @@ git commit -m "feat: expose pipeline CLI commands"
 
 `tsconfig.json` 目标 ES2022，启用 `strict`、`noUncheckedIndexedAccess` 和 Node types；esbuild 将 `obsidian`、`electron` 标为 external，输出 `main.js`。
 
-- [ ] **Step 2: 写 Zod 协议失败测试**
+- [x] **Step 2: 写 Zod 协议失败测试**
 
 ```typescript
 import { describe, expect, it } from "vitest";
@@ -2674,7 +2687,7 @@ describe("taskEventSchema", () => {
       sequence: 1,
       event: "item_skipped",
       timestamp: "2026-07-10T11:00:00Z",
-      item: { item_key: "ABCD1234" },
+      item: { item_key: "ABCD2345" },
       reason: "fingerprints_match",
       warnings: [],
     });
@@ -2698,7 +2711,7 @@ type ProtocolState = {
 
 除单行 Zod schema 外，测试必须通过 `ProtocolState` 验证完整流：正常单项、正常 batch；run_id 改变；sequence 2 后直接 4；第一条不是 run_started；item terminal 无 item_started；double item terminal；run terminal 后事件；两个 run terminal；active item 未结束却 run_completed。任何拒绝均返回稳定的插件协议错误，不把部分流当成成功。
 
-- [ ] **Step 3: 写无 shell 进程客户端测试**
+- [x] **Step 3: 写无 shell 进程客户端测试**
 
 ```typescript
 import { EventEmitter } from "node:events";
@@ -2767,7 +2780,7 @@ describe("CliClient", () => {
 });
 ```
 
-- [ ] **Step 4: 安装 npm 依赖并确认测试失败**
+- [x] **Step 4: 安装 npm 依赖并确认测试失败**
 
 Run:
 
@@ -2779,9 +2792,9 @@ npm test
 
 Expected: FAIL，protocol 和 client 模块不存在；生成并提交 `package-lock.json`。
 
-- [ ] **Step 5: 实现 Zod 联合、查询客户端和流式任务客户端**
+- [x] **Step 5: 实现 Zod 联合、查询客户端和流式任务客户端**
 
-`protocol.ts` 对七种 event 建立严格 schema，并新增 `ListItemsResponse`、`InspectItemResponse`、`DoctorResponse`、`QueryErrorResponse` 的 Zod schema；字段、nullable/optional 和 stored/linked 枚举必须与 Python 查询模型一致。`run_completed` 再按 `result_kind` 验证 item summary 或 clean-temp summary，禁止多余字段。每个 `runTask` 创建独立 `ProtocolState`：首条必须是 run_started；锁定 run_id；`expectedSequence` 从 1 严格逐条加一；`activeItems`/`terminalItems` 验证 item 生命周期；run terminal 只能出现一次；run_completed 时 activeItems 必须为空；run terminal 后拒绝任何事件。`cli-client.ts` 使用 `child_process.spawn(executable, args, {shell: false, windowsHide: true, env})`；`runTask` 按换行缓冲 stdout，逐行 parse + Zod validate + protocol state transition；`runQuery` 收集完整 stdout，trim 前后空白后只接受一个 JSON document并用命令对应 schema 校验。stderr 只进入日志回调。
+`protocol.ts` 对七种 event 建立严格 schema，并新增 `ListItemsResponse`、`InspectItemResponse`、`DoctorResponse`、`QueryErrorResponse` 的 Zod schema；字段、nullable/optional 和 stored/linked 枚举必须与 Python 查询模型一致。`WireTimestamp` 使用只接受 `YYYY-MM-DDTHH:MM:SSZ` 的精确正则并 refinement 校验真实 calendar/time，拒绝 offset 与小数秒。`DoctorResponse` refinement 强制 `ok === checks.every(check => check.ok)`，包括空 checks。`WarningProblem.retryable` 是必填 boolean。`run_completed` 使用以 `result_kind` 为 discriminator 的严格 `ItemRunCompleted | CleanTempRunCompleted` union：item schema 不包含 `details`，clean-temp schema 要求 `details`，禁止 nullable-details 通用 schema 和多余字段。每个 `runTask` 创建独立 `ProtocolState`：首条必须是 run_started；锁定 run_id；`expectedSequence` 从 1 严格逐条加一；`activeItems`/`terminalItems` 验证 item 生命周期；run terminal 只能出现一次；run_completed 时 activeItems 必须为空；run terminal 后拒绝任何事件。`cli-client.ts` 使用 `child_process.spawn(executable, args, {shell: false, windowsHide: true, env})`；`runTask` 按换行缓冲 stdout，逐行 parse + Zod validate + protocol state transition；`runQuery` 收集完整 stdout，trim 前后空白后只接受一个 JSON document并用命令对应 schema 校验。stderr 只进入日志回调。
 
 ```typescript
 export class CliClient {
@@ -2827,7 +2840,7 @@ export function buildPipelineEnvironment(base: NodeJS.ProcessEnv, settings: Plug
 
 `runQuery` 测试覆盖 list-items 正常分页与 cursor 传递、inspect-item 多附件、doctor 正常与查询错误、前后空白、两个 JSON document、普通文本污染、非零退出但带结构化错误、schema 不匹配；非零退出时优先解析 `QueryErrorResponse`，stderr 不参与结果解析。`runTask` 状态机测试覆盖正常单项、正常 batch、正常 run_failed、run_id 改变、sequence 重复/跳号、第一条非 run_started、item terminal 无 start、double item terminal、terminal missing、双 run terminal、terminal 后事件、active item 未结束却 completed、损坏 JSON、stdout 普通文本、stderr 隔离、非零退出且已有/没有 terminal。`dispose()` 终止所有活动 child；插件 `onunload()` 必须调用它并使 UI `running=false`。
 
-- [ ] **Step 6: 实现 batch request file 生命周期**
+- [x] **Step 6: 实现 batch request file 生命周期**
 
 ```typescript
 type BatchRequestItem = {
@@ -2841,11 +2854,11 @@ class RequestFileManager {
 }
 ```
 
-`createBatchRequest(items)` 只序列化 `{"schema_version":1,"items":[{"item_key":"ABCD1234","attachment_key":"EFGH5678"}]}`；`attachment_key` 未选择时省略。文件位于 OS temp 或插件专用系统 cache，不得写入 Vault，也不得包含 PDF、Zotero DB、Vault、Python 环境的绝对路径。实现顺序固定为：随机临时文件 -> UTF-8 写入 -> flush/fsync/close -> 原子 rename 为正式 request file -> 启动 CLI -> 调用方 `finally` 执行 `remove(path)`；删除失败只写插件日志，不改变 run terminal。插件卸载时清理本插件本次会话尚存的 request files。
+`createBatchRequest(items)` 只序列化 `{"schema_version":1,"items":[{"item_key":"ABCD2345","attachment_key":"EFGH6789"}]}`；`attachment_key` 未选择时省略。文件位于 OS temp 或插件专用系统 cache，不得写入 Vault，也不得包含 PDF、Zotero DB、Vault、Python 环境的绝对路径。实现顺序固定为：随机临时文件 -> UTF-8 写入 -> flush/fsync/close -> 原子 rename 为正式 request file -> 启动 CLI -> 调用方 `finally` 执行 `remove(path)`；删除失败只写插件日志，不改变 run terminal。插件卸载时清理本插件本次会话尚存的 request files。
 
 测试覆盖中文/空格 temp 路径、写完后才 spawn、spawn 失败清理、任务中途失败清理、插件卸载清理和清理失败不改变任务结果。
 
-- [ ] **Step 7: 运行插件测试和构建**
+- [x] **Step 7: 运行插件测试和构建**
 
 Run:
 
@@ -2857,7 +2870,7 @@ npm run build
 
 Expected: Vitest 通过；TypeScript 0 errors；生成 `obsidian-plugin/main.js`。
 
-- [ ] **Step 8: 提交插件协议层**
+- [x] **Step 8: 提交插件协议层**
 
 ```powershell
 Set-Location ..
@@ -2876,7 +2889,7 @@ git commit -m "feat: add desktop plugin CLI client"
 - Create: `obsidian-plugin/tests/progress-view.test.ts`
 - Create: `obsidian-plugin/tests/model-download-flow.test.ts`
 
-- [ ] **Step 1: 写设置校验测试**
+- [x] **Step 1: 写设置校验测试**
 
 ```typescript
 import { describe, expect, it } from "vitest";
@@ -2902,7 +2915,7 @@ describe("settingsSchema", () => {
 });
 ```
 
-- [ ] **Step 2: 写进度 reducer 测试**
+- [x] **Step 2: 写进度 reducer 测试**
 
 将协议 event 归约为 UI state；测试 succeeded、succeeded_with_warnings、skipped、skipped_with_warnings、failed 五类；进程异常退出时 `running=false` 且保留最后 sequence。
 
@@ -2914,21 +2927,21 @@ it("stops running after an abnormal process exit", () => {
 });
 ```
 
-- [ ] **Step 3: 运行测试并确认失败**
+- [x] **Step 3: 运行测试并确认失败**
 
 Run: `Set-Location obsidian-plugin; npm test`
 
 Expected: FAIL，settings 和 progress reducer 尚不存在。
 
-- [ ] **Step 4: 实现设置页和命令启动优先级**
+- [x] **Step 4: 实现设置页和命令启动优先级**
 
 设置字段：Zotero DB、Zotero data directory、Python executable、CLI executable、可选 Conda executable、环境名、Vault output root、Marker options JSON、external-image policy、日志级别/轮换大小/保留数量/保留天数。启动优先级固定：直接 CLI -> 指定 Python `-m literature_pipeline` -> `conda run -n literature_database python -m literature_pipeline`。所有路径作为独立 args，不拼接 shell 字符串。设置保存/恢复、稳定 options JSON、日志 retention days 和中文/空格 executable 路径均有 Vitest。
 
-- [ ] **Step 5: 实现 ItemPickerModal**
+- [x] **Step 5: 实现 ItemPickerModal**
 
 Modal 打开时通过 `runQuery` 调用 `list-items --limit 50`；支持搜索、collection filter、has-convertible-pdf filter、下一页 cursor；选择 item 后通过 `runQuery` 调用 `inspect-item`，多 PDF 显示附件标题、stored/linked 类型、默认选择和选择原因。linked PDF 不允许提交转换，linked-only item 的 `has_convertible_pdf=false` 且无默认项。提交单项或批量 request 时只传 item/attachment key；批量命令使用 `RequestFileManager` 创建文件，并在 `runTask` 的 `finally` 中删除。
 
-- [ ] **Step 6: 实现 ProgressView 和主插件**
+- [x] **Step 6: 实现 ProgressView 和主插件**
 
 `main.ts` 注册：
 
@@ -2942,7 +2955,7 @@ this.addRibbonIcon("library", "文献转换", () => this.openPicker());
 
 Doctor UI 通过 `runQuery` 调用普通 doctor，并在 `DoctorResponse.checks` 中查找 `name="marker-models"` 且 `code="MARKER_MODEL_DOWNLOAD_REQUIRED"` 的 check；不得访问不存在的 `DoctorResponse.error`。发现该 check 时显示确认对话框，明确网络、磁盘和耗时风险；只有用户确认后才调用 `doctor --full --allow-model-download`，完成后重新运行普通 doctor。用户取消时不 spawn 下载进程、UI 回到 idle，且不合成 `run_failed`。测试覆盖确认、取消、下载失败、下载成功后复查，以及任何无确认路径都不得带 `--allow-model-download`。
 
-- [ ] **Step 7: 运行插件测试、类型检查和构建**
+- [x] **Step 7: 运行插件测试、类型检查和构建**
 
 Run:
 
@@ -2958,7 +2971,7 @@ Expected: 所有 reducer/settings/client 测试通过；构建生成单个 `main
 
 将 `main.js`、`manifest.json` 放入测试 Vault 的 `.obsidian/plugins/literature-pipeline/`，重载 Obsidian。确认插件只在桌面端启用、设置页可保存、列表可分页、异常 CLI 路径能显示错误且不永久 running。
 
-- [ ] **Step 9: 提交插件 UI**
+- [x] **Step 9: 提交插件 UI**
 
 ```powershell
 Set-Location ..
@@ -2982,7 +2995,7 @@ git commit -m "feat: add literature selection and progress UI"
 - Create: `docs/manual-test-checklist.md`
 - Modify: `pyproject.toml`
 
-- [ ] **Step 1: 创建测试专用 fake composition root**
+- [x] **Step 1: 创建测试专用 fake composition root**
 
 `tests.support.fake_cli` 复用生产 Typer app 和协议 Writer，但把 `dependencies.build_container()` 替换为内存 fake repository、合法 stored PDF fixture 和确定性 fake converter。它只能通过 `python -m tests.support.fake_cli` 运行，不注册 console script、不接受启用 fake 的生产 CLI 参数，并设置 guard 拒绝从 site-packages/生产安装位置加载。subprocess E2E 明确断言 Marker import/model cache/download 均未发生。
 
@@ -3008,7 +3021,7 @@ if __name__ == "__main__":
 
 `tests/support/fakes.py` 中的 fake converter 实现 `convert(pdf_path, workdir)`，返回固定 Markdown/PNG bytes，并把收到的 item workdir 写入测试状态文件；构造 `MarkerAdapter` 时同时注入 fake `runtime_inspector`、`fingerprint_cache` 和 `runtime_descriptor_factory`，因此 subprocess fake 的 `identity()` 可稳定执行且不加载 Marker。E2E 断言两个 batch item 收到不同 `<run-id>/<item-key>/marker` 目录、目录不在 Vault、converter factory 只调用一次、没有 `marker` module import 和模型缓存目录。
 
-- [ ] **Step 2: 写端到端测试**
+- [x] **Step 2: 写端到端测试**
 
 ```python
 import hashlib
@@ -3024,7 +3037,7 @@ def test_fake_subprocess_convert_then_skip(e2e_workspace) -> None:
         "tests.support.fake_cli",
         "convert",
         "--item-key",
-        "ABCD1234",
+        "ABCD2345",
         "--vault",
         str(e2e_workspace.vault),
     ]
@@ -3042,15 +3055,15 @@ def test_fake_subprocess_convert_then_skip(e2e_workspace) -> None:
 
 该测试是真实 subprocess，不依赖 pytest monkeypatch 跨进程传播。真实 Marker 测试标记为 `marker`；默认 CI 运行 fake composition root，手工发布门运行真实 Marker e2e。
 
-- [ ] **Step 3: 完成手工恢复清单**
+- [x] **Step 3: 完成手工恢复清单**
 
 `docs/manual-test-checklist.md` 必须逐项记录：Windows/macOS/Linux、中文/空格路径、真实 Zotero DB 只读、首次转换、批量单项失败继续、skip、force、metadata refresh、notes 保护、锁竞争、stale lock、每个 transaction 状态、completed-invalid、repair 不采纳正文、clean-temp 保守删除、模型缓存复用和 `--rehash-models`。
 
-- [ ] **Step 4: 编写开发运行文档**
+- [x] **Step 4: 编写开发运行文档**
 
 `docs/development.md` 包含：环境更新命令、安装命令、`literature-pipeline ...` 与 `python -m literature_pipeline ...` 两种等价 CLI 示例、插件构建/加载、测试分层、模型下载授权、日志位置、fixture 更新流程和故障诊断入口。不得记录个人 Zotero/Vault 绝对路径，也不得示例内部 CLI module 路径。
 
-- [ ] **Step 5: 运行 Python 全量自动检查**
+- [x] **Step 5: 运行 Python 全量自动检查**
 
 Run:
 
@@ -3093,7 +3106,7 @@ if __name__ == "__main__":
     raise SystemExit(main(Path(sys.argv[1])))
 ```
 
-- [ ] **Step 6: 运行插件全量检查**
+- [x] **Step 6: 运行插件全量检查**
 
 Run:
 
@@ -3108,7 +3121,7 @@ Set-Location ..
 
 Expected: Vitest、TypeScript 和 esbuild 全部 exit code 0。
 
-- [ ] **Step 7: 运行真实 CLI + Marker 发布门**
+- [x] **Step 7: 运行真实 CLI + Marker 发布门**
 
 `tests/e2e/test_release_pipeline.py` 同时标记 `@pytest.mark.marker` 和 `@pytest.mark.release`。测试通过 `sys.executable -m literature_pipeline convert ...` 启动真实 CLI、真实 composition root 和真实 Marker，使用临时 Vault 与 Zotero fixture，断言完整链路产生 `generated/article.md`、`generated/assets/`、`generated/manifest.json`，不存在 `generated/generated/`；第二次执行得到 `item_skipped` 且正文 hash 不变。该测试不得 monkeypatch converter 或绕过 OutputBuilder、VaultExporter、TransactionManager。
 
@@ -3124,11 +3137,11 @@ conda run -n literature_database python -m literature_pipeline doctor --vault $e
 
 Expected: adapter smoke 与真实 CLI 全链路通过；doctor 返回成功 JSON；第二次真实 CLI 转换 skip 并复用模型指纹缓存，不重新读取全部权重。
 
-- [ ] **Step 8: 执行设计验收矩阵**
+- [x] **Step 8: 执行设计验收矩阵**
 
 逐条对照设计文档第 22 节，将每条映射到自动测试名称或手工检查记录。没有证据的条目不得标记完成。
 
-- [ ] **Step 9: 提交端到端与文档**
+- [x] **Step 9: 提交端到端与文档**
 
 ```powershell
 git add tests/e2e tests/support tests/__init__.py scripts/check_coverage_thresholds.py docs/development.md docs/manual-test-checklist.md pyproject.toml

@@ -1,0 +1,9 @@
+{
+  "id": "literature-pipeline",
+  "name": "Literature Pipeline",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Convert Zotero stored PDFs into local Markdown.",
+  "author": "Local User",
+  "isDesktopOnly": true
+}

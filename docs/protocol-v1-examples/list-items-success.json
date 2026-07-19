@@ -1,0 +1,14 @@
+{
+  "protocol_version": 1,
+  "items": [
+    {
+      "item_key": "ABCD2345",
+      "title": "Foaming Behavior of Metallurgical Slags",
+      "creators": ["Author A", "Author B"],
+      "year": "2024",
+      "date_modified": "2026-07-10T11:00:00Z",
+      "has_convertible_pdf": true
+    }
+  ],
+  "next_cursor": null
+}

@@ -1,0 +1,9 @@
+{
+  "protocol_version": 1,
+  "error": {
+    "code": "INVALID_CURSOR",
+    "message": "Cursor is invalid or incompatible.",
+    "suggestion": "Restart pagination without a cursor.",
+    "retryable": false
+  }
+}

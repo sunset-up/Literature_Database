@@ -1,0 +1,2 @@
+{"protocol_version":1,"run_id":"run-clean-temp-example","sequence":1,"event":"run_started","timestamp":"2026-07-10T13:00:00Z"}
+{"protocol_version":1,"run_id":"run-clean-temp-example","sequence":2,"event":"run_completed","timestamp":"2026-07-10T13:00:01Z","result_kind":"clean_temp_summary","summary":{"deleted_count":1,"skipped_active_count":0,"skipped_uncertain_count":0,"failed_count":0},"details":{"deleted":["marker_workdir/run-old"],"skipped_active":[],"skipped_uncertain":[],"errors":[]}}

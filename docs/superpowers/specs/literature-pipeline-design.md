@@ -1,6 +1,6 @@
 # 文献转换流水线 Phase 1 架构与协议规范
 
-**状态：有条件批准；完成 Task 0 protocol v1 冻结与重新批准后进入 Phase 1 实现**
+**状态：protocol v1 已冻结；Phase 1 实现已批准，尚未开始**
 
 ## 0. 文档权威性与变更规则
 
@@ -9,6 +9,10 @@
 本文档由经过五轮评审的 development plan 合并而来；迁移时重叠内容以该 development plan 的最新版本为准，原设计文档仅保留未被否定的独有决策。历史 review recommendations 保留日期用于审计，但不构成运行时规范来源。
 
 规范要求使用稳定标识：`SCOPE-*`（范围）、`ARCH-*`（架构与职责）、`DATA-*`（数据与文件）、`OUTPUT-*`（输出）、`LOCK-*`（锁）、`TXN-*`（事务恢复）、`PROTO-*`（CLI 协议）、`OPS-*`（诊断运维）和 `TEST-*`（验收）。执行计划必须引用这些标识，不引用本文档行号。
+
+### 0.1 protocol v1 批准记录
+
+2026-07-13，人工在完成协议规范、逐字段示例和质量复审后明确回复“批准”，批准并冻结 protocol v1，同时批准进入 Phase 1 实现。此记录只表示实现已获授权，不表示 Task 1 或任何实现工作已经开始或完成。Task 1 开始后，任何不兼容的公开协议变更都必须引入显式版本迁移，不得原地改写 protocol v1。
 
 ## 1. 项目定位（SCOPE-1）
 
@@ -219,7 +223,8 @@ class TaskProtocolSession:
     def succeed_item(self, item_key: str, warnings: tuple[WarningProblem, ...]) -> None: ...
     def skip_item(self, item_key: str, reason: str, warnings: tuple[WarningProblem, ...]) -> None: ...
     def fail_item(self, item_key: str, problem: ErrorProblem) -> None: ...
-    def complete(self, summary: ItemRunSummary | CleanTempSummary, details: CleanTempDetails | None = None) -> None: ...
+    def complete_item(self, summary: ItemRunSummary) -> None: ...
+    def complete_clean_temp(self, summary: CleanTempSummary, details: CleanTempDetails) -> None: ...
     def fail_run(self, problem: ErrorProblem) -> None: ...
 ```
 
@@ -274,7 +279,7 @@ Phase 1 仅支持个人库，因此文献身份简化为：
 
 ```json
 {
-  "item_key": "ABCD1234"
+  "item_key": "ABCD2345"
 }
 ```
 
@@ -319,7 +324,7 @@ Zotero SQLite 的 `library_id` 只属于 repository 内部查询细节，不写�
 
 ```markdown
 ---
-zotero_item_key: ABCD1234
+zotero_item_key: ABCD2345
 ---
 
 # 我的笔记
@@ -376,10 +381,10 @@ Phase 1 不转换 linked attachment。`list-items.has_convertible_pdf` 只表示
 ```json
 {
   "protocol_version": 1,
-  "item_key": "ABCD1234",
+  "item_key": "ABCD2345",
   "pdf_candidates": [
     {
-      "attachment_item_key": "EFGH5678",
+      "attachment_item_key": "EFGH6789",
       "title": "Publisher version",
       "filename": "paper.pdf",
       "attachment_kind": "stored",
@@ -387,7 +392,7 @@ Phase 1 不转换 linked attachment。`list-items.has_convertible_pdf` 只表示
       "selection_reason": "preferred_full_text_pdf"
     },
     {
-      "attachment_item_key": "IJKL9012",
+      "attachment_item_key": "IJKL2345",
       "title": "Linked manuscript",
       "filename": "accepted.pdf",
       "attachment_kind": "linked",
@@ -404,8 +409,8 @@ Phase 1 不转换 linked attachment。`list-items.has_convertible_pdf` 只表示
 
 ```json
 {
-  "item_key": "ABCD1234",
-  "attachment_item_key": "EFGH5678",
+  "item_key": "ABCD2345",
+  "attachment_item_key": "EFGH6789",
   "selection_reason": "preferred_full_text_pdf",
   "accessible": true
 }
@@ -424,8 +429,8 @@ Phase 1 不转换 linked attachment。`list-items.has_convertible_pdf` 只表示
   "schema_version": 1,
   "pipeline_version": "0.1.0",
   "item": {
-    "item_key": "ABCD1234",
-    "attachment_item_key": "EFGH5678",
+    "item_key": "ABCD2345",
+    "attachment_item_key": "EFGH6789",
     "selection_reason": "preferred_full_text_pdf"
   },
   "source": {
@@ -437,7 +442,7 @@ Phase 1 不转换 linked attachment。`list-items.has_convertible_pdf` 只表示
     "fingerprint": "...",
     "collections": [
       {
-        "collection_key": "COLL1234",
+        "collection_key": "CLLC2345",
         "path": ["炼钢", "泡沫渣"]
       }
     ]
@@ -545,13 +550,13 @@ year: 2024
 publication: "Metallurgical Journal"
 doi: "10.1234/example.2024.001"
 
-zotero_item_key: "ABCD1234"
-zotero_attachment_key: "EFGH5678"
-zotero_uri: "zotero://select/library/items/ABCD1234"
+zotero_item_key: "ABCD2345"
+zotero_attachment_key: "EFGH6789"
+zotero_uri: "zotero://select/library/items/ABCD2345"
 
 source_sha256: "..."
 zotero_collection_keys:
-  - "COLL1234"
+  - "CLLC2345"
 zotero_collections:
   - "炼钢/泡沫渣"
 
@@ -841,8 +846,8 @@ literature-pipeline clean-temp --vault <path>
 {
   "schema_version": 1,
   "items": [
-    {"item_key": "ABCD1234", "attachment_key": "EFGH5678"},
-    {"item_key": "IJKL9012"}
+    {"item_key": "ABCD2345", "attachment_key": "EFGH6789"},
+    {"item_key": "IJKL2345"}
   ]
 }
 ```
@@ -857,7 +862,7 @@ Phase 1 不提供 group library、linked attachment、catalog、capabilities 或
 {
   "cursor_version": 1,
   "date_modified": "2026-07-10T11:00:00Z",
-  "item_key": "ABCD1234"
+  "item_key": "ABCD2345"
 }
 ```
 
@@ -866,6 +871,43 @@ Phase 1 不提供 group library、linked attachment、catalog、capabilities 或
 ## 18. JSON 与 JSON Lines 协议（PROTO-4）
 
 查询命令在 stdout 输出一个带 `protocol_version` 的 JSON 对象，不增加 `result` wrapper：ListItemsResponse 顶层为 `protocol_version/items/next_cursor`，InspectItemResponse 顶层为 `protocol_version/item_key/pdf_candidates`，DoctorResponse 顶层为 `protocol_version/ok/checks`。Doctor 某项检查不通过写入 checks 并设置 ok=false，不增加 `DoctorResponse.error`；查询无法执行时输出 `protocol_version/error` 的 QueryErrorResponse。长任务 stdout 每行只能输出一个 JSONL 协议事件；stderr 承载人类可读日志和 Marker 第三方输出。
+
+### 18.1 protocol v1 严格字段 schema
+
+以下对象均为 strict schema：列出的字段全部必填（明确标为 nullable 的字段仍必须出现），禁止额外字段；数组可以为空。`protocol_version` 固定为整数 `1`。共享类型 `ZoteroKey` 是严格匹配 `^[23456789ABCDEFGHIJKLMNPQRSTUVWXYZ]{8}$` 的字符串；所有公开 `item_key`、`attachment_item_key` 和 `attachment_key` 字段（包括 cursor、事件和 batch request 中的字段）都必须使用该类型。
+
+共享类型 `WireTimestamp` 的 wire grammar 精确固定为 UTC RFC 3339 `YYYY-MM-DDTHH:MM:SSZ`：词法正则为 `^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])T([01]\d|2[0-3]):[0-5]\d:[0-5]\dZ$`，只允许末尾 `Z`，不允许 offset 形式或小数秒，并且正则匹配后还必须验证日历日期真实有效。Python/Pydantic 输入必须是 aware `datetime`，拒绝 naive `datetime`；序列化前统一转换为 UTC，按秒输出并以 `Z` 结尾。TypeScript/Zod 必须使用相同正则并增加真实日历/时间 refinement，不能只接受宽松 ISO 字符串。
+
+| 模型 | 字段 |
+| --- | --- |
+| `ListItemsResponse` | `protocol_version: 1`；`items: ListItem[]`；`next_cursor: string \| null` |
+| `ListItem` | `item_key: ZoteroKey`；`title: string \| null`；`creators: string[]`；`year: string \| null`；`date_modified: WireTimestamp`；`has_convertible_pdf: boolean`。该 boolean 只代表存在可转换 stored PDF |
+| `InspectItemResponse` | `protocol_version: 1`；`item_key: ZoteroKey`；`pdf_candidates: PdfCandidate[]` |
+| `PdfCandidate` | `attachment_item_key: ZoteroKey`；`title: string \| null`；`filename: string \| null`；`attachment_kind: "stored" \| "linked"`；`selected_by_default: boolean`；`selection_reason: string \| null`。linked candidate 可以显示，但 `selected_by_default` 必须为 `false` |
+| `DoctorResponse` | `protocol_version: 1`；`ok: boolean`；`checks: DoctorCheck[]`。检查失败只令 `ok=false` 并写入 `checks`，本模型没有 `error` 字段；必须满足 `ok == all(check.ok for check in checks)`，因此空 `checks` 时 `ok` 必须为 `true`，Python/Pydantic 与 TypeScript/Zod 都必须验证该不变量 |
+| `DoctorCheck` | `name: string`；`ok: boolean`；`code: ErrorCode \| null`；`message: string`；`suggestion: string \| null` |
+| `QueryErrorResponse` | `protocol_version: 1`；`error: ErrorProblem` |
+| `ErrorProblem` | `code: ErrorCode`；`message: string`；`suggestion: string`；`retryable: boolean` |
+| `WarningProblem` | `code: WarningCode`；`message: string`；`suggestion: string`；`retryable: boolean`。wire 中 `retryable` 始终必填；Python model 默认值为 `false`，但协议序列化不得 exclude defaults，TypeScript/Zod 仍要求显式 boolean |
+
+每个 JSONL event 都先包含 `protocol_version: 1`、`run_id: string`、`sequence: positive integer`、`event: event literal` 和 `timestamp: WireTimestamp`。在同一流中 `run_id` 固定，`sequence` 从 1 连续严格递增。七种 event 的其余字段固定如下：
+
+| event | 其余字段 |
+| --- | --- |
+| `run_started` | 无 |
+| `item_started` | `item: {item_key: ZoteroKey}` |
+| `item_succeeded` | `item: {item_key: ZoteroKey}`；`warnings: WarningProblem[]` |
+| `item_skipped` | `item: {item_key: ZoteroKey}`；`reason: string`；`warnings: WarningProblem[]` |
+| `item_failed` | `item: {item_key: ZoteroKey}`；`error: ErrorProblem` |
+| `run_completed`（item） | 严格模型 `ItemRunCompleted`：`result_kind: "item_summary"`；`summary: ItemRunSummary`；`details` 必须不存在，不能为 `null` |
+| `run_completed`（clean-temp） | 严格模型 `CleanTempRunCompleted`：`result_kind: "clean_temp_summary"`；`summary: CleanTempSummary`；`details: CleanTempDetails` 必填 |
+| `run_failed` | `error: ErrorProblem` |
+
+`run_completed` wire schema 是以 `result_kind` 为 discriminator 的 `ItemRunCompleted | CleanTempRunCompleted` strict union，不定义带 nullable/optional `details` 的通用 `RunCompleted` 模型。`ItemRunSummary` 固定字段为 `total/succeeded/succeeded_with_warnings/skipped/skipped_with_warnings/failed: non-negative integer`，后五项之和必须等于 `total`。`CleanTempSummary` 固定字段为 `deleted_count/skipped_active_count/skipped_uncertain_count/failed_count: non-negative integer`。`CleanTempDetails` 固定字段为 `deleted/skipped_active/skipped_uncertain: string[]` 和 `errors: ErrorProblem[]`；详情数组允许因输出大小而截断，summary 计数不随截断改变。
+
+batch request 不是 protocol response，唯一 strict schema 为 `schema_version: 1` 和 `items: BatchRequestItem[]`；`BatchRequestItem` 必须包含 `item_key: ZoteroKey`，只允许增加可选的 `attachment_key: ZoteroKey`，不得增加其他字段。
+
+`protocol_version` 固定为 `1`。2026-07-13 人工批准记录见 0.1；Task 1 开始实现后，任何不兼容的公开协议变更都必须引入显式版本迁移，不得原地改写 protocol v1 语义。
 
 Phase 1 事件：
 
@@ -888,7 +930,7 @@ run_failed
   "sequence": 4,
   "event": "item_succeeded",
   "timestamp": "2026-07-10T11:00:00Z",
-  "item": {"item_key": "ABCD1234"},
+  "item": {"item_key": "ABCD2345"},
   "warnings": []
 }
 ```
@@ -902,7 +944,7 @@ run_failed
   "sequence": 5,
   "event": "item_skipped",
   "timestamp": "2026-07-10T11:00:01Z",
-  "item": {"item_key": "ABCD1234"},
+  "item": {"item_key": "ABCD2345"},
   "reason": "fingerprints_match",
   "warnings": []
 }
@@ -1355,7 +1397,7 @@ LOCK_ALREADY_MISSING
 - [x] 正常锁释放验证 `run_id`、PID 和进程启动时间，非 owner 无法删除锁。
 - [x] `item_succeeded` 与 `item_skipped` 都包含 warnings，五类互斥 summary 计数语义明确。
 - [x] `completed` journal 对应 generated 无效时不清理 journal、manifest hash 或恢复证据。
-- [x] 五轮 development review 的架构、协议、接口、状态所有权和可执行测试语义已合并；Task 0 冻结并重新批准 protocol v1 前仍保持有条件批准。
+- [x] 五轮 development review 的架构、协议、接口、状态所有权和可执行测试语义已合并；protocol v1 已于 2026-07-13 获人工明确批准并冻结。
 
 ## 26. Requirement ID 索引
 
@@ -1391,4 +1433,4 @@ LOCK_ALREADY_MISSING
 | `TEST-1` | Phase 1 自动测试矩阵 | 22 |
 | `TEST-2` | 设计一致性与批准门 | 25 |
 
-Task 0 必须把 `docs/protocol-v1-examples/` 中的查询、item task、clean-temp 和 unexpected task failure 示例与 PROTO-1 至 PROTO-5 逐字段对齐，并留下 protocol v1 重新批准记录。完成前不得把本文档状态改为“已批准进入 Phase 1 实现”。
+Task 0 已把 `docs/protocol-v1-examples/` 中的查询、item task、clean-temp 和 unexpected task failure 示例与 PROTO-1 至 PROTO-5 逐字段对齐，并在 0.1 留下 protocol v1 人工批准记录。此完成状态不表示 Task 1 或任何实现工作已经开始或完成。

@@ -1,0 +1,62 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "literature-pipeline"
+version = "0.1.0"
+description = "Local Zotero stored-PDF to Obsidian Markdown pipeline"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "beautifulsoup4>=4.13,<5",
+  "markdown-it-py>=3.0,<4",
+  "platformdirs>=4.3,<5",
+  "psutil>=7.0,<8",
+  "pydantic>=2.11,<3",
+  "pydantic-settings>=2.9,<3",
+  "PyYAML>=6.0,<7",
+  "typer>=0.16,<1",
+]
+
+[project.optional-dependencies]
+marker = [
+  "marker-pdf==1.10.2",
+  "huggingface-hub>=0.33,<1",
+  "Pillow>=10,<12",
+]
+dev = [
+  "mypy>=1.16,<2",
+  "pytest>=8.4,<9",
+  "pytest-cov>=6.2,<7",
+  "pytest-mock>=3.14,<4",
+  "reportlab>=4.4,<5",
+  "ruff>=0.12,<1",
+]
+
+[project.scripts]
+literature-pipeline = "literature_pipeline.cli.app:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/literature_pipeline"]
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-markers --strict-config"
+testpaths = ["tests"]
+markers = [
+  "e2e: runs a repository-local subprocess pipeline",
+  "integration: uses filesystem or SQLite fixtures",
+  "marker: loads real Marker models and may download artifacts",
+  "release: optional real CLI and Marker release gate",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+packages = ["literature_pipeline"]

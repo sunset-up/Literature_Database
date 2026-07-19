@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "items": [
+    {
+      "item_key": "ABCD2345",
+      "attachment_key": "EFGH6789"
+    },
+    {
+      "item_key": "IJKL2345"
+    }
+  ]
+}
